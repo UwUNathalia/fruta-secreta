@@ -5,7 +5,7 @@ import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=8';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const CURRENCIES = ['MXN', 'USD', 'COP', 'PEN', 'CLP', 'ARS', 'BOB', 'GTQ', 'EUR'];
+const CURRENCIES = ['COP', 'MXN', 'USD', 'PEN', 'CLP', 'ARS', 'BOB', 'GTQ', 'EUR'];
 const money = (n, cur) => { try { return new Intl.NumberFormat('es', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n); } catch { return `${n} ${cur}`; } };
 const fmtDate = ms => new Date(ms).toLocaleString('es', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 const nameKey = s => s.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
