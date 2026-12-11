@@ -236,3 +236,6 @@ dialog#zoom::backdrop{background:#4a355099;backdrop-filter:blur(3px)}
 .qrhead.col{flex-direction:column;text-align:center;gap:0}
 .qrbox{background:#fff;border:3px solid var(--pink);border-radius:22px;padding:10px;margin:16px auto 6px;width:min(260px,70vw)}
 .qrbox svg{display:block;width:100%;height:auto}
+.wa{background:#4fd98a;color:#123d27}
+.wa svg path{fill:#123d27}
+.invme h3{margin:0}.invme p{margin:4px 0 0}

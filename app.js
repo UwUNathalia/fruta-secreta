@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=16';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=16';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=16';
+import { openStore } from './store.js?v=17';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=17';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=17';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -652,6 +652,17 @@ function loadQR() {
   return qrLib;
 }
 const addLink = tag => `${location.origin}${location.pathname}#/agregar/${tag}`;
+const WA_ICON = '<svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><path fill="#fff" d="M16 3a13 13 0 0 0-11.2 19.6L3 29l6.6-1.7A13 13 0 1 0 16 3Zm0 23.6a10.6 10.6 0 0 1-5.4-1.5l-.4-.2-3.9 1 1-3.8-.2-.4A10.6 10.6 0 1 1 16 26.6Zm5.8-7.9c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1a8.7 8.7 0 0 1-4.3-3.8c-.3-.6.3-.5 1-1.7.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6a1.2 1.2 0 0 0-.9.4 3.6 3.6 0 0 0-1.1 2.7 6.3 6.3 0 0 0 1.3 3.3 14.4 14.4 0 0 0 5.5 4.9c2 .9 2.9 1 3.9.8a3.3 3.3 0 0 0 2.2-1.5 2.7 2.7 0 0 0 .2-1.5c-.1-.2-.3-.3-.7-.5Z"/></svg>';
+const myInviteText = () => `¡Agrégame como amigo en Fruta secreta! 🍓 Soy ${me.name} (#${me.tag})\n${addLink(me.tag)}`;
+async function copyMyLink() {
+  if (!me.tag) { toast('Tu id todavía se está creando, intenta en un momento.'); return; }
+  try { await navigator.clipboard.writeText(myInviteText()); toast('Enlace copiado. ¡Pégalo en WhatsApp!'); }
+  catch { prompt('Copia este enlace:', addLink(me.tag)); }
+}
+function sendMyLinkWA() {
+  if (!me.tag) { toast('Tu id todavía se está creando, intenta en un momento.'); return; }
+  window.open(`https://wa.me/?text=${encodeURIComponent(myInviteText())}`, '_blank', 'noopener');
+}
 async function showMyQR() {
   const d = $('#pick');
   if (!me.tag) { toast('Tu id todavía se está creando, intenta en un momento.'); return; }
@@ -665,14 +676,9 @@ async function showMyQR() {
       <div class="qrhead">${avatar(me.avatar)}<span class="pi"><b>${esc(me.name)}</b><span class="small muted">@${esc(me.username)} <span class="tagid">#${esc(me.tag)}</span></span></span></div>
       <div class="qrbox">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
       <p class="muted small">Que tu amigo lo escanee con la cámara del celular para agregarte.</p>
-      <div class="actions center"><button type="button" class="mint" id="qrshare">Compartir enlace</button><button type="button" class="ghost" data-close>Cerrar</button></div></div>`;
-    $('#qrshare').onclick = async () => {
-      const url = addLink(me.tag), text = `¡Agrégame en Fruta secreta! Soy ${me.name} (#${me.tag})`;
-      try {
-        if (navigator.share) await navigator.share({ title: 'Fruta secreta', text, url });
-        else { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Enlace copiado'); }
-      } catch {}
-    };
+      <div class="actions center"><button type="button" class="wa" id="qrwa">${WA_ICON} WhatsApp</button><button type="button" class="mint" id="qrcopy">Copiar enlace</button><button type="button" class="ghost" data-close>Cerrar</button></div></div>`;
+    $('#qrcopy').onclick = copyMyLink;
+    $('#qrwa').onclick = sendMyLinkWA;
   } catch (err) { d.innerHTML = `<div class="pickbox center"><p class="err">${esc(err.message)}</p><button type="button" class="ghost" data-close>Cerrar</button></div>`; }
 }
 
@@ -711,10 +717,18 @@ function viewAmigos() {
       <div class="inline"><input id="fuser" maxlength="30" autocomplete="off" autocapitalize="none" placeholder="Usuario o #1234" aria-label="Usuario o id de tu amigo"><button>Agregar</button></div>
       <p class="err" id="ferr"></p>
     </form>
+    <div class="card t-lav center invme">
+      <h3>Invita a tus amigos a agregarte</h3>
+      <p class="muted small">Mándales tu enlace por WhatsApp: al abrirlo les sale tu perfil con el botón para agregarte.</p>
+      <div class="actions center">
+        <button type="button" class="wa" id="mywa">${WA_ICON} Enviar por WhatsApp</button>
+        <button type="button" class="mint" id="mycopy">Copiar mi enlace</button>
+        <button type="button" class="lav" id="myqr">Mi QR</button>
+      </div>
+    </div>
     <div id="freq"></div>
     <h2 class="sect">Mis amigos</h2>
     <div class="rooms" id="flist"><p class="loading">Cargando…</p></div>
-    <div class="actions center"><button type="button" class="lav" id="myqr">Mi QR para que me agreguen</button></div>
     <p class="muted small center">Tu usuario es <b>${esc(me.username)}</b>${me.tag ? ` y tu id es <b class="tagid">#${esc(me.tag)}</b>` : ''}. Pásaselo a tus amigos para que te agreguen.</p>
   </section>`;
   $('#addf').onsubmit = async e => {
@@ -732,6 +746,8 @@ function viewAmigos() {
     btn.disabled = false;
   };
   $('#myqr').onclick = showMyQR;
+  $('#mycopy').onclick = copyMyLink;
+  $('#mywa').onclick = sendMyLinkWA;
   const sure = new Set();
   const paint = () => {
     const rec = FR.list.filter(f => f.status === 'received'), sent = FR.list.filter(f => f.status === 'sent');
