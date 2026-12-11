@@ -1,8 +1,8 @@
 // Capa de datos. Con configuración de Firebase usa Auth + Firestore;
 // sin ella, un modo demo que guarda todo en este navegador.
-import { firebaseConfig } from './firebase-config.js';
-import { FRUITS } from './fruits.js';
-import { AVATARS } from './avatars.js';
+import { firebaseConfig } from './firebase-config.js?v=8';
+import { FRUITS } from './fruits.js?v=8';
+import { AVATARS } from './avatars.js?v=8';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -61,6 +61,10 @@ const AUTH_ERR = {
 // Firebase pide mínimo 6 caracteres; con este prefijo se puede usar
 // cualquier contraseña de 4 caracteres o más.
 const secret = p => `fruta-secreta:${p}`;
+// El usuario puede llevar espacios, emojis o símbolos ("Lunix <3"). Para Firebase
+// se convierte en un identificador seguro; mayúsculas y minúsculas dan igual.
+const cleanUser = u => u.trim().replace(/\s+/g, ' ');
+const loginId = async u => 'u' + (await sha(cleanUser(u).toLowerCase())).slice(0, 40);
 const authErr = e => (AUTH_ERR[e?.code] ? err(AUTH_ERR[e.code]) : e);
 
 /* ---------- Lógica del juego (igual para Firebase y demo) ---------- */
@@ -85,27 +89,32 @@ function domain({ db, auth }) {
     },
 
     async signUp({ username, name, password }) {
-      username = username.trim().toLowerCase();
+      username = cleanUser(username);
       name = name.trim();
       if (!name) throw err('Escribe tu nombre.');
-      if (!USER_RE.test(username)) throw err('El usuario debe tener de 3 a 20 letras, números, punto o guion bajo (sin espacios).');
+      if ([...username].length < 3 || [...username].length > 20) throw err('El usuario debe tener de 3 a 20 caracteres.');
       if (password.length < 4) throw err('La contraseña debe tener al menos 4 caracteres.');
       signing = (async () => {
-        const uid = await auth.signUp(username, secret(password));
+        const uid = await auth.signUp(await loginId(username), secret(password));
         await db.set(`users/${uid}`, { username, name, avatar: randomAvatar(), createdAt: Date.now() });
       })();
       try { await signing; } catch (e) { throw authErr(e); } finally { signing = null; }
     },
 
     async signIn({ username, password }) {
-      username = username.trim().toLowerCase();
-      if (!USER_RE.test(username)) throw err('Usuario o contraseña incorrectos.');
-      try { await auth.signIn(username, secret(password)); }
-      catch (e) {
-        // Cuentas hechas antes de este cambio usaban la contraseña tal cual.
-        if (password.length < 6) throw authErr(e);
-        try { await auth.signIn(username, password); } catch { throw authErr(e); }
+      username = cleanUser(username);
+      const key = username.toLowerCase();
+      // Formas de entrar, de la más nueva a las de cuentas hechas antes.
+      const tries = [[await loginId(username), secret(password)]];
+      if (USER_RE.test(key)) {
+        tries.push([key, secret(password)]);
+        if (password.length >= 6) tries.push([key, password]);
       }
+      let first;
+      for (const [id, p] of tries) {
+        try { await auth.signIn(id, p); return; } catch (e) { first ??= e; }
+      }
+      throw authErr(first);
     },
 
     signOut: () => auth.signOut(),

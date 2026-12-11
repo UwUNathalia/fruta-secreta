@@ -1,6 +1,6 @@
-import { openStore } from './store.js';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js';
+import { openStore } from './store.js?v=8';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=8';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=8';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -142,7 +142,7 @@ function viewAuth() {
       <form id="auth" novalidate>
         <div id="fname" hidden><label for="aname">Tu nombre</label><input id="aname" maxlength="40" autocomplete="name" placeholder="Como te dicen tus amigos"></div>
         <label for="auser">Usuario</label>
-        <input id="auser" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ej. nathy_05">
+        <input id="auser" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ej. Lunix <3">
         <label for="apass">Contraseña</label>
         <input id="apass" type="password" autocomplete="current-password">
         <div id="fpass2" hidden><label for="apass2">Repite tu contraseña</label><input id="apass2" type="password" autocomplete="new-password"></div>
