@@ -1,8 +1,8 @@
 // Capa de datos. Con configuración de Firebase usa Auth + Firestore;
 // sin ella, un modo demo que guarda todo en este navegador.
-import { firebaseConfig } from './firebase-config.js?v=19';
-import { FRUITS } from './fruits.js?v=19';
-import { AVATARS } from './avatars.js?v=19';
+import { firebaseConfig } from './firebase-config.js?v=20';
+import { FRUITS } from './fruits.js?v=20';
+import { AVATARS } from './avatars.js?v=20';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -61,7 +61,7 @@ const AUTH_ERR = {
 // Firebase pide mínimo 6 caracteres; con este prefijo se puede usar
 // cualquier contraseña de 4 caracteres o más.
 const secret = p => `fruta-secreta:${p}`;
-// El usuario puede llevar espacios, emojis o símbolos ("Lunix <3"). Para Firebase
+// El usuario puede llevar espacios, emojis o símbolos ("Fresita :3"). Para Firebase
 // se convierte en un identificador seguro; mayúsculas y minúsculas dan igual.
 const cleanUser = u => u.trim().replace(/\s+/g, ' ');
 const loginId = async u => 'u' + (await sha(cleanUser(u).toLowerCase())).slice(0, 40);
@@ -164,7 +164,7 @@ function domain({ db, auth }) {
     },
 
     /* ----- Amigos ----- */
-    // Busca por usuario ("Lunix <3") o por id ("#1234" o "1234").
+    // Busca por usuario ("Fresita :3") o por id ("#1234" o "1234").
     async findUser(text) {
       text = text.trim();
       const m = text.match(/^#?\s*(\d{4,5})$/);
