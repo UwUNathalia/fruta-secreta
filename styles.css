@@ -55,7 +55,7 @@ textarea{min-height:84px;resize:vertical}
 input:focus,textarea:focus,select:focus{outline:0;border-color:var(--pink2);box-shadow:0 0 0 4px #ffd3e2}
 button:focus-visible,a:focus-visible{outline:3px solid var(--lav2);outline-offset:2px}
 input[type=file]{padding:9px;background:#fff}
-input[type=file]::file-selector-button{font:800 14px Nunito,sans-serif;border:0;border-radius:12px;background:var(--lav);color:var(--plum);padding:8px 14px;margin-right:10px;cursor:pointer}
+input[type=file]::file-selector-button{font:800 14px Nunito,sans-serif;border:0;border-radius:12px;background:var(--lav);color:#3d1f3a;padding:8px 14px;margin-right:10px;cursor:pointer}
 .check{display:flex;gap:10px;align-items:center;font-weight:700;margin-top:18px}
 .check input{width:22px;height:22px;min-height:0;accent-color:var(--pinkd)}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1 1 180px}
@@ -254,21 +254,14 @@ dialog#zoom::backdrop{background:#4a355099;backdrop-filter:blur(3px)}
 [data-theme=dark] body{background:radial-gradient(circle at 12px 12px,#3a2a42 2px,transparent 2.5px) 0 0/48px 48px,var(--bg)}
 [data-theme=dark] .top{background:#231a28e6}
 [data-theme=dark] .tabbar{background:#231a28}
-[data-theme=dark] .tabbar a[aria-current=page]{background:#3a2640;border-color:#7a4a68}
 @media(min-width:900px){[data-theme=dark] .tabbar{background:#231a28cc}}
 [data-theme=dark] .card{box-shadow:0 10px 26px #0006}
 [data-theme=dark] .t-mint{background:linear-gradient(180deg,#1f3530,var(--card) 60%)}
 [data-theme=dark] .t-lav{background:linear-gradient(180deg,#2e2745,var(--card) 60%)}
 [data-theme=dark] .t-peach{background:linear-gradient(180deg,#3a2a26,var(--card) 60%)}
 [data-theme=dark] .t-pink{background:linear-gradient(180deg,#3a2233,var(--card) 60%)}
-[data-theme=dark] input,[data-theme=dark] textarea,[data-theme=dark] select{border-color:#4a3a52}
 [data-theme=dark] input::placeholder,[data-theme=dark] textarea::placeholder{color:#7e6c86}
 [data-theme=dark] input:focus,[data-theme=dark] textarea:focus,[data-theme=dark] select:focus{box-shadow:0 0 0 4px #5a2a4499}
-[data-theme=dark] input[type=file]{background:var(--field)}
-[data-theme=dark] button:not(.seg button):not(.themebtn):not(.mebtn):not(.link),[data-theme=dark] .btn{border-color:#120c15;box-shadow:0 4px 0 #120c15}
-[data-theme=dark] button:not(.seg button):not(.themebtn):not(.mebtn):not(.link):hover,[data-theme=dark] .btn:hover{box-shadow:0 5px 0 #120c15}
-[data-theme=dark] button:not(.seg button):not(.themebtn):not(.mebtn):not(.link):active,[data-theme=dark] .btn:active{box-shadow:0 1px 0 #120c15}
-[data-theme=dark] .ghost{background:#342839;color:var(--ink)}
 [data-theme=dark] .danger{color:#ff8fb5}
 [data-theme=dark] .err{color:#ff8fb5}
 [data-theme=dark] .seg{background:#2f2435}
@@ -300,4 +293,37 @@ dialog#zoom::backdrop{background:#4a355099;backdrop-filter:blur(3px)}
 [data-theme=dark] .toast{background:#f8d9ec;color:#2a1a2e}
 [data-theme=dark] .nbadge{border-color:#231a28}
 [data-theme=dark] dialog#zoom img{border-color:#3a2f40}
-[data-theme=dark] .tabbar svg [stroke="#5b3a5e"],[data-theme=dark] .themebtn .moon path{stroke:#f8d9ec}
+
+/* Modo oscuro: botones tipo sticker con sombra del mismo color (no negra) */
+[data-theme=dark]{--btn:#ff9bbd;--btn-sh:#b4567f;--btn-ink:#3a1630}
+[data-theme=dark] button,[data-theme=dark] .btn{--b:var(--btn);--sh:var(--btn-sh);background:var(--b);color:var(--btn-ink);border-color:transparent;box-shadow:0 4px 0 var(--sh)}
+[data-theme=dark] button:hover,[data-theme=dark] .btn:hover{box-shadow:0 5px 0 var(--sh);filter:brightness(1.05)}
+[data-theme=dark] button:active,[data-theme=dark] .btn:active{box-shadow:0 1px 0 var(--sh)}
+[data-theme=dark] .mint{--b:#8fdcb9;--sh:#3f8a69;color:#10352a}
+[data-theme=dark] .lav{--b:#bba6f7;--sh:#6c55b5;color:#241645}
+[data-theme=dark] .wa{--b:#5fe09a;--sh:#2a8a55;color:#0f3520}
+[data-theme=dark] .ghost{--b:#3a2d43;--sh:#170f1c;color:#f3e6f6;border-color:#4f3e59}
+[data-theme=dark] .ghost.danger{color:#ffa3c4}
+[data-theme=dark] .seg button,[data-theme=dark] .link,[data-theme=dark] .mebtn{background:transparent;box-shadow:none;filter:none}
+[data-theme=dark] .seg button{color:var(--mute)}
+[data-theme=dark] .link{color:var(--mute)}
+[data-theme=dark] .seg button[aria-selected=true]{background:#46354f;color:#ffe3ef;box-shadow:0 2px 0 #170f1c}
+[data-theme=dark] .themebtn{background:#2f2436;border-color:#4f3e59;box-shadow:none}
+[data-theme=dark] .themebtn:hover,[data-theme=dark] .themebtn:active{box-shadow:none}
+
+/* Campos y subir imagen */
+[data-theme=dark] input,[data-theme=dark] textarea,[data-theme=dark] select{background:#251b2b;border-color:#45354d;color:var(--ink)}
+[data-theme=dark] input:focus,[data-theme=dark] textarea:focus,[data-theme=dark] select:focus{border-color:#ff9bbd}
+[data-theme=dark] input[type=file]{background:#2c2133;border:2px dashed #6a5373;color:#d9c8de;cursor:pointer}
+[data-theme=dark] input[type=file]::file-selector-button{background:#bba6f7;color:#241645;box-shadow:0 3px 0 #6c55b5}
+[data-theme=dark] .check input{accent-color:#ff9bbd}
+
+/* Menú de abajo en oscuro */
+[data-theme=dark] .tabbar a{color:#a993b2}
+[data-theme=dark] .tabbar svg{filter:saturate(.85)}
+[data-theme=dark] .tabbar svg [stroke="#5b3a5e"]{stroke:#1d1522}
+[data-theme=dark] .tabbar a:hover{background:#2c2133}
+[data-theme=dark] .tabbar a[aria-current=page]{background:linear-gradient(180deg,#4a2c44,#3a2640);border-color:#ff9bbd66;color:#ffe3ef}
+[data-theme=dark] .tabbar a[aria-current=page] svg{filter:drop-shadow(0 0 6px #ff9bbd55)}
+
+[hidden]{display:none!important}

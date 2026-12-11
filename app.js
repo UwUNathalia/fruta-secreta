@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=18';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=18';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=18';
+import { openStore } from './store.js?v=19';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=19';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=19';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');

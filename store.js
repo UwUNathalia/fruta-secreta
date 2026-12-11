@@ -1,8 +1,8 @@
 // Capa de datos. Con configuración de Firebase usa Auth + Firestore;
 // sin ella, un modo demo que guarda todo en este navegador.
-import { firebaseConfig } from './firebase-config.js?v=18';
-import { FRUITS } from './fruits.js?v=18';
-import { AVATARS } from './avatars.js?v=18';
+import { firebaseConfig } from './firebase-config.js?v=19';
+import { FRUITS } from './fruits.js?v=19';
+import { AVATARS } from './avatars.js?v=19';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
