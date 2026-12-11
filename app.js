@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=20';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=20';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=20';
+import { openStore } from './store.js?v=21';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=21';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=21';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -141,7 +141,7 @@ function viewAuth() {
         <button type="button" role="tab" data-m="up" aria-selected="false">Crear cuenta</button>
       </div>
       <form id="auth" novalidate>
-        <div id="fname" hidden><label for="aname">Tu nombre</label><input id="aname" maxlength="40" autocomplete="name" placeholder="Como te dicen tus amigos"></div>
+        <div id="fname" hidden><label for="aname">Tu nombre o como te dicen tus amigos</label><input id="aname" maxlength="40" autocomplete="name" placeholder="ej. Caro, Juanes, Pao…"></div>
         <label for="auser">Usuario</label>
         <input id="auser" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ej. Fresita :3">
         <label for="apass">Contraseña</label>
@@ -274,7 +274,7 @@ function viewPerfil() {
       <div class="phead"><span id="pav">${avatar(me.avatar, 'xl')}</span>
         <div><h2 id="pname">${esc(me.name)}</h2><p class="muted" style="margin:0">@${esc(me.username)}${me.tag ? ` <span class="tagid">#${esc(me.tag)}</span>` : ''}</p>
           ${me.tag ? `<button type="button" class="link" id="copyid" style="padding:0">Copiar mi id</button>` : ''}</div></div>
-      <label for="pn">Tu nombre</label>
+      <label for="pn">Tu nombre o como te dicen tus amigos</label>
       <input id="pn" maxlength="40" value="${esc(me.name)}" required>
       <fieldset class="avgrid"><legend>Escoge tu fotito</legend>
         ${AVATARS.map(a => `<label class="avopt"><input type="radio" name="av" value="${a.id}" ${a.id === me.avatar ? 'checked' : ''}>${avatar(a.id)}<span>${esc(a.name)}</span></label>`).join('')}
