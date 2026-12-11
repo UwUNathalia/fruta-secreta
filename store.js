@@ -1,8 +1,8 @@
 // Capa de datos. Con configuración de Firebase usa Auth + Firestore;
 // sin ella, un modo demo que guarda todo en este navegador.
-import { firebaseConfig } from './firebase-config.js?v=13';
-import { FRUITS } from './fruits.js?v=13';
-import { AVATARS } from './avatars.js?v=13';
+import { firebaseConfig } from './firebase-config.js?v=14';
+import { FRUITS } from './fruits.js?v=14';
+import { AVATARS } from './avatars.js?v=14';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -67,9 +67,13 @@ const cleanUser = u => u.trim().replace(/\s+/g, ' ');
 const loginId = async u => 'u' + (await sha(cleanUser(u).toLowerCase())).slice(0, 40);
 const authErr = e => (AUTH_ERR[e?.code] ? err(AUTH_ERR[e.code]) : e);
 
+const userKey = async u => sha(cleanUser(u).toLowerCase());
+export const chatId = (a, b) => [a, b].sort().join('_');
+
 /* ---------- Lógica del juego (igual para Firebase y demo) ---------- */
 function domain({ db, auth }) {
   const roomP = c => `rooms/${c}`;
+  const publish = async p => db.set(`usernames/${await userKey(p.username)}`, { uid: p.uid, username: p.username, name: p.name, avatar: p.avatar });
   let signing = null;
 
   return {
@@ -80,10 +84,17 @@ function domain({ db, auth }) {
         if (!u) return cb(null);
         if (signing) await signing.catch(() => {});
         let p = await db.get(`users/${u.uid}`).catch(() => null);
+        // Recién creada la cuenta, el perfil puede tardar un poquito en guardarse.
+        for (let i = 0; !p && i < 6; i++) {
+          await new Promise(r => setTimeout(r, 400));
+          p = await db.get(`users/${u.uid}`).catch(() => null);
+        }
         if (!p) {
           p = { username: u.username, name: u.username, avatar: randomAvatar(), createdAt: Date.now() };
           await db.set(`users/${u.uid}`, p).catch(() => {});
         }
+        // Ficha pública para que te puedan buscar como amigo.
+        publish({ uid: u.uid, ...p }).catch(e => console.error(e));
         cb({ uid: u.uid, ...p });
       });
     },
@@ -121,6 +132,59 @@ function domain({ db, auth }) {
 
     async saveProfile(uid, { name, avatar }) {
       await db.update(`users/${uid}`, { name, avatar });
+      const p = await db.get(`users/${uid}`);
+      if (p) await publish({ uid, ...p }).catch(() => {});
+      // Que tus amigos vean tu nombre y fotito nuevos.
+      const fr = await db.list(`users/${uid}/friends`).catch(() => []);
+      await Promise.all(fr.map(f => db.update(`users/${f.id}/friends/${uid}`, { name, avatar }).catch(() => {})));
+    },
+
+    /* ----- Amigos ----- */
+    async findUser(username) {
+      const u = await db.get(`usernames/${await userKey(username)}`);
+      return u || null;
+    },
+
+    async addFriend(me, other) {
+      if (other.uid === me.uid) throw err('Ese eres tú :)');
+      const mine = await db.get(`users/${me.uid}/friends/${other.uid}`);
+      if (mine?.status === 'friends') throw err(`Tú y ${other.name} ya son amigos.`);
+      if (mine?.status === 'sent') throw err('Ya le mandaste una solicitud.');
+      if (mine?.status === 'received') return this.acceptFriend(me, other.uid);
+      const at = Date.now();
+      await db.set(`users/${me.uid}/friends/${other.uid}`, { uid: other.uid, username: other.username, name: other.name, avatar: other.avatar, status: 'sent', at });
+      await db.set(`users/${other.uid}/friends/${me.uid}`, { uid: me.uid, username: me.username, name: me.name, avatar: me.avatar, status: 'received', at });
+    },
+
+    async acceptFriend(me, otherUid) {
+      const at = Date.now();
+      await db.update(`users/${me.uid}/friends/${otherUid}`, { status: 'friends', at });
+      await db.update(`users/${otherUid}/friends/${me.uid}`, { status: 'friends', at, name: me.name, avatar: me.avatar });
+    },
+
+    async removeFriend(me, otherUid) {
+      await db.del(`users/${me.uid}/friends/${otherUid}`);
+      await db.del(`users/${otherUid}/friends/${me.uid}`).catch(() => {});
+    },
+
+    watchFriends(uid, cb) {
+      return db.watchCol(`users/${uid}/friends`, cb, e => { console.error(e); cb([]); });
+    },
+
+    /* ----- Mini chat ----- */
+    watchChat(me, otherUid, cb) {
+      return db.watchCol(`chats/${chatId(me.uid, otherUid)}/messages`,
+        v => cb(v.sort((a, b) => a.at - b.at).slice(-200)), e => { console.error(e); cb([]); });
+    },
+
+    async sendMessage(me, otherUid, { text = '', invite = null }) {
+      text = text.trim().slice(0, 500);
+      if (!text && !invite) return;
+      const at = Date.now();
+      await db.add(`chats/${chatId(me.uid, otherUid)}/messages`, { from: me.uid, text, invite, at });
+      const last = { text: invite ? `Invitación a "${invite.name}"` : text, from: me.uid, at };
+      await db.update(`users/${me.uid}/friends/${otherUid}`, { last }).catch(() => {});
+      await db.update(`users/${otherUid}/friends/${me.uid}`, { last }).catch(() => {});
     },
 
     async myRooms(uid) {

@@ -20,6 +20,30 @@ service cloud.firestore {
         // Me puedo salir yo, o me puede quitar quien creó la sala.
         allow delete: if signed() && (request.auth.uid == uid || roomData(code).host == request.auth.uid);
       }
+
+      // Amigos: lo ves tú; tú y esa persona lo pueden crear, cambiar o borrar
+      // (para mandar, aceptar o cancelar solicitudes).
+      match /friends/{other} {
+        allow read: if signed() && request.auth.uid == uid;
+        allow create, update, delete: if signed() && (request.auth.uid == uid || request.auth.uid == other);
+      }
+    }
+
+    // Ficha pública para buscar amigos por usuario: solo nombre, usuario y fotito.
+    match /usernames/{key} {
+      allow read: if signed();
+      allow create: if signed() && request.resource.data.uid == request.auth.uid;
+      allow update: if signed() && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // Mini chat entre dos personas: el id es "uidA_uidB".
+    match /chats/{chat}/messages/{id} {
+      allow read: if signed() && request.auth.uid in chat.split('_');
+      allow create: if signed() && request.auth.uid in chat.split('_')
+                    && request.resource.data.from == request.auth.uid
+                    && request.resource.data.text is string && request.resource.data.text.size() <= 500;
+      allow update, delete: if false;
     }
 
     match /rooms/{code} {

@@ -195,3 +195,37 @@ dialog#zoom::backdrop{background:#4a355099;backdrop-filter:blur(3px)}
 .toast{position:fixed;left:50%;bottom:calc(var(--nav) + 18px);transform:translateX(-50%) translateY(200px);background:var(--plum);color:#fff;padding:12px 20px;border-radius:16px;font-weight:800;transition:transform .25s;max-width:min(92vw,460px);z-index:9;box-shadow:0 10px 30px #5b3a5e55}
 .toast.on{transform:translateX(-50%) translateY(0)}
 @media(max-width:600px){.big{--s:110px}h2{font-size:23px}.allhead input{max-width:none}.tabbar a{font-size:12px}}
+
+/* Amigos y chat */
+.tabbar a{position:relative}
+.nbadge{position:absolute;top:2px;left:calc(50% + 6px);min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:#e5487f;color:#fff;font:800 12px/20px Nunito,sans-serif;font-style:normal;text-align:center;border:2px solid #fff}
+.nbadge[hidden]{display:none}
+@media(min-width:900px){.nbadge{position:static;margin-left:auto}}
+.dotn{background:#e5487f;color:#fff;font-size:12px;font-weight:800;border-radius:99px;padding:2px 10px}
+.prow .mint,.prow .lav{min-height:36px;padding:4px 14px;font-size:14px;border-radius:12px}
+.roomitem .avatar{--s:52px}
+.roomitem .ri .small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.emptyrooms .avatar{--s:54px}
+.pickdlg{border:0;border-radius:26px;padding:0;width:min(440px,92vw);box-shadow:0 20px 60px #5b3a5e44}
+.pickdlg::backdrop{background:#4a355099;backdrop-filter:blur(3px)}
+.pickbox{padding:22px}
+.pickbox .plist{max-height:55vh;overflow:auto}
+.chatpage{gap:12px}
+.chathead{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#chwho{display:flex;align-items:center;gap:10px}
+#chwho .avatar{--s:44px}
+#chwho .pi{display:flex;flex-direction:column;line-height:1.2}
+.msgs{background:#fff;border:2px solid var(--line);border-radius:26px;padding:16px;display:flex;flex-direction:column;gap:8px;height:calc(100vh - 62px - var(--nav) - 190px);min-height:260px;overflow-y:auto}
+@media(min-width:900px){.msgs{height:calc(100vh - 62px - 210px)}}
+.msg{display:flex;flex-direction:column;align-items:flex-start;max-width:80%}
+.msg.me{align-self:flex-end;align-items:flex-end}
+.bubble{background:#f3eefc;border-radius:18px 18px 18px 6px;padding:8px 14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg.me .bubble{background:#ffe0ec;border-radius:18px 18px 6px 18px}
+.when{font-size:11px;color:var(--mute);margin:2px 6px 0}
+.invcard{display:flex;flex-direction:column;gap:2px;align-items:flex-start;white-space:normal}
+.invcard b{font:800 18px "Baloo 2",sans-serif;color:var(--plum)}
+.invcard button{margin-top:6px;min-height:38px;padding:4px 16px;font-size:15px}
+.chatform{display:flex;gap:8px;align-items:center}
+.chatform input{flex:1}
+.chatform #chinv{padding:6px 10px;min-height:48px}
+.chatform #chinv svg{width:28px;height:28px}

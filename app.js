@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=13';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=13';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=13';
+import { openStore } from './store.js?v=14';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=14';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=14';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -449,7 +449,7 @@ function viewRoom(code) {
         <div class="meter" role="img" aria-label="${taken.length} de ${r.max} frutas"><i style="width:${Math.min(100, taken.length / r.max * 100)}%"></i></div>
         <p class="small muted" style="margin:6px 0 0"><b>${taken.length} de ${r.max}</b> frutas en la sala</p>
         ${taken.length ? `<div class="garland">${taken.map(id => badge(id)).join('')}</div>` : ''}
-        ${!closed && !drawn ? `<div class="codebox"><span class="small muted">Código</span><span class="code">${esc(code)}</span><button type="button" class="lav" id="copy">Copiar invitación</button></div>
+        ${!closed && !drawn ? `<div class="codebox"><span class="small muted">Código</span><span class="code">${esc(code)}</span><button type="button" class="lav" id="copy">Copiar invitación</button><button type="button" class="mint" id="invfr">Invitar amigos</button></div>
           <p class="muted small" style="margin-bottom:0">Cuando se acabe el tiempo ya nadie más podrá entrar.</p>` : ''}
         ${host && !fruit && !closed && !drawn && taken.length < r.max ? `<div class="actions"><button type="button" class="mint" id="joinme">Participar yo también</button></div>` : ''}
       </div>`;
@@ -499,6 +499,7 @@ function viewRoom(code) {
       const z = t.closest('[data-zoom]');
       if (z) { const d = $('#zoom'); $('img', d).src = z.src; d.showModal(); return; }
       if (t.id === 'zoom') { t.close(); return; }
+      if (t.closest('#invfr')) { pickFriendsToInvite(S.data.room); return; }
       if (t.closest('#copy')) {
         const r = S.data.room;
         const text = `¡Únete a la fruta secreta "${r.name}"! Código: ${code}\n${location.origin}${location.pathname}#/sala/${code}`;
@@ -583,6 +584,179 @@ function viewRoom(code) {
   }
 }
 
+/* ---------- Amigos (lista en vivo para todo el sitio) ---------- */
+const FR = { list: [], subs: new Set(), stop: null };
+const seenKey = uid => `fs-seen-${me.uid}-${uid}`;
+const isUnread = f => f.status === 'friends' && f.last && f.last.from !== me.uid && f.last.at > Number(localStorage.getItem(seenKey(f.uid)) || 0);
+function markSeen(uid) { try { localStorage.setItem(seenKey(uid), String(Date.now())); } catch {} paintFrBadge(); }
+function paintFrBadge() {
+  const n = FR.list.filter(f => f.status === 'received' || isUnread(f)).length;
+  const b = $('#frbadge'); if (!b) return;
+  b.hidden = !n; b.textContent = n > 9 ? '9+' : n;
+}
+function startFriends() {
+  if (FR.stop) FR.stop();
+  FR.list = [];
+  if (!me) { FR.stop = null; paintFrBadge(); return; }
+  FR.stop = store.watchFriends(me.uid, list => {
+    FR.list = list.map(f => ({ ...f, uid: f.uid || f.id }));
+    paintFrBadge();
+    FR.subs.forEach(f => f());
+  });
+}
+function onFriends(f) { FR.subs.add(f); onLeave(() => FR.subs.delete(f)); }
+const friendsOnly = () => FR.list.filter(f => f.status === 'friends');
+const hhmm = ms => new Date(ms).toLocaleString('es', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+
+// Ventanita para elegir a qué amigos invitar a una sala.
+function pickFriendsToInvite(room) {
+  const d = $('#pick');
+  const draw = () => {
+    const fs = friendsOnly();
+    d.innerHTML = `<div class="pickbox"><h3>Invitar a "${esc(room.name)}"</h3>
+      ${fs.length ? `<div class="plist">${fs.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)}</span></span>
+        ${room.users?.[f.uid] ? '<span class="small muted">Ya está</span>' : `<button type="button" class="lav" data-inv="${esc(f.uid)}">Invitar</button>`}</div>`).join('')}</div>`
+        : '<p class="muted">Todavía no tienes amigos. Agrégalos en la pestaña <b>Amigos</b>.</p>'}
+      <div class="actions"><button type="button" class="ghost wide" data-close>Listo</button></div></div>`;
+  };
+  draw();
+  d.onclick = async e => {
+    if (e.target === d || e.target.closest('[data-close]')) { d.close(); return; }
+    const b = e.target.closest('[data-inv]'); if (!b) return;
+    b.disabled = true;
+    try { await store.sendMessage(me, b.dataset.inv, { invite: { code: room.code, name: room.name } }); b.textContent = 'Enviada ✓'; }
+    catch (err) { console.error(err); b.disabled = false; toast('No se pudo enviar'); }
+  };
+  d.showModal();
+}
+
+function viewAmigos() {
+  setNav('amigos'); setCorner();
+  app.innerHTML = `<section class="page">
+    <form class="card addcode" id="addf">
+      <h2>Agregar amigo</h2>
+      <p class="muted small">Escribe el usuario de tu amigo, tal como lo puso al crear su cuenta.</p>
+      <div class="inline"><input id="fuser" maxlength="30" autocomplete="off" autocapitalize="none" placeholder="ej. Lunix <3" aria-label="Usuario de tu amigo"><button>Agregar</button></div>
+      <p class="err" id="ferr"></p>
+    </form>
+    <div id="freq"></div>
+    <h2 class="sect">Mis amigos</h2>
+    <div class="rooms" id="flist"><p class="loading">Cargando…</p></div>
+    <p class="muted small center">Tu usuario es <b>${esc(me.username)}</b>. Pásaselo a tus amigos para que te agreguen.</p>
+  </section>`;
+  $('#addf').onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true; $('#ferr').textContent = '';
+    try {
+      const name = $('#fuser').value.trim();
+      if (!name) throw uerr('Escribe un usuario.');
+      const other = await store.findUser(name);
+      if (!other) throw uerr('No encontramos a nadie con ese usuario.');
+      await store.addFriend(me, other);
+      $('#fuser').value = '';
+      toast(`Solicitud enviada a ${other.name}`);
+    } catch (err) { $('#ferr').textContent = err.user ? err.message : 'No se pudo enviar.'; console.error(err); }
+    btn.disabled = false;
+  };
+  const sure = new Set();
+  const paint = () => {
+    const rec = FR.list.filter(f => f.status === 'received'), sent = FR.list.filter(f => f.status === 'sent');
+    const fs = friendsOnly().sort((a, b) => (b.last?.at || b.at || 0) - (a.last?.at || a.at || 0));
+    $('#freq').innerHTML = rec.length || sent.length ? `<div class="card">
+      ${rec.length ? `<h3>Solicitudes de amistad</h3>${rec.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)} quiere ser tu amigo</span></span>
+        <button type="button" class="mint" data-ok="${esc(f.uid)}">Aceptar</button><button type="button" class="ghost" data-no="${esc(f.uid)}">No</button></div>`).join('')}` : ''}
+      ${sent.length ? `<h3 style="margin-top:${rec.length ? 14 : 0}px">Enviadas</h3>${sent.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">Esperando respuesta</span></span>
+        <button type="button" class="ghost" data-no="${esc(f.uid)}">Cancelar</button></div>`).join('')}` : ''}
+    </div>` : '';
+    $('#flist').innerHTML = fs.length ? fs.map(f => `<a class="roomitem" href="#/chat/${esc(f.uid)}">${avatar(f.avatar)}
+        <span class="ri"><b class="rname">${esc(f.name)}</b><span class="small muted">${f.last ? `${f.last.from === me.uid ? 'Tú: ' : ''}${esc(f.last.text)}` : `@${esc(f.username)} · Toca para chatear`}</span></span>
+        ${isUnread(f) ? '<span class="dotn">nuevo</span>' : '<span class="chev" aria-hidden="true">›</span>'}</a>`).join('')
+      : `<div class="card center emptyrooms"><div class="authart" aria-hidden="true">${['gato', 'conejo', 'oso'].map(id => avatar(id)).join('')}</div>
+         <h3>Aún no tienes amigos aquí</h3><p class="muted small">Agrega a alguien con su usuario para chatear y mandarle invitaciones.</p></div>`;
+  };
+  onFriends(paint); paint();
+  app.onclick = async e => {
+    const ok = e.target.closest('[data-ok]'), no = e.target.closest('[data-no]');
+    if (ok) { ok.disabled = true; try { await store.acceptFriend(me, ok.dataset.ok); toast('¡Ahora son amigos!'); } catch (err) { console.error(err); toast('No se pudo'); ok.disabled = false; } }
+    if (no) {
+      if (!sure.has(no.dataset.no)) { sure.add(no.dataset.no); no.textContent = '¿Seguro?'; return; }
+      no.disabled = true; try { await store.removeFriend(me, no.dataset.no); } catch (err) { console.error(err); toast('No se pudo'); }
+    }
+  };
+}
+
+function viewChat(uid) {
+  setNav('amigos'); setCorner();
+  const t = tok;
+  app.innerHTML = `<section class="page chatpage">
+    <div class="chathead"><a href="#/amigos" class="back">‹ Amigos</a><span id="chwho"></span></div>
+    <div class="msgs" id="msgs"><p class="loading">Cargando…</p></div>
+    <form class="chatform" id="chf">
+      <button type="button" class="ghost" id="chinv" title="Invitar a una sala" aria-label="Invitar a una sala">${GIFT}</button>
+      <input id="chtext" maxlength="500" autocomplete="off" placeholder="Escribe un mensaje…" aria-label="Mensaje">
+      <button id="chsend">Enviar</button>
+    </form>
+    <p class="err" id="cherr"></p>
+  </section>`;
+  const friend = () => FR.list.find(f => f.uid === uid);
+  const head = () => {
+    const f = friend();
+    if (!f) { $('#chwho').innerHTML = '<span class="muted">…</span>'; return; }
+    $('#chwho').innerHTML = `${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)}</span></span>`;
+    const notFriend = f.status !== 'friends';
+    $('#chtext').disabled = $('#chsend').disabled = $('#chinv').disabled = notFriend;
+    $('#cherr').textContent = notFriend ? 'Solo puedes chatear cuando acepten la solicitud de amistad.' : '';
+  };
+  onFriends(head); head();
+  let msgs = [];
+  const paint = () => {
+    const box = $('#msgs');
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.innerHTML = msgs.length ? msgs.map(m => {
+      const mine = m.from === me.uid;
+      const body = m.invite ? `<div class="invcard"><span class="small">${mine ? 'Invitaste a' : 'Te invitó a'}</span><b>${esc(m.invite.name)}</b><span class="small muted">Código ${esc(m.invite.code)}</span>
+          ${mine ? '' : `<button type="button" class="mint" data-join="${esc(m.invite.code)}">Unirme</button><span class="err small" data-jerr></span>`}</div>`
+        : esc(m.text);
+      return `<div class="msg ${mine ? 'me' : ''}"><div class="bubble">${body}</div><span class="when">${hhmm(m.at)}</span></div>`;
+    }).join('') : '<p class="empty-note center">Aún no hay mensajes. ¡Saluda! 👋</p>';
+    if (atBottom || !paint.done) box.scrollTop = box.scrollHeight;
+    paint.done = true;
+    markSeen(uid);
+  };
+  onLeave(store.watchChat(me, uid, v => { if (t !== tok) return; msgs = v; paint(); }));
+  $('#chf').onsubmit = async e => {
+    e.preventDefault();
+    const inp = $('#chtext'), text = inp.value;
+    if (!text.trim()) return;
+    inp.value = '';
+    try { await store.sendMessage(me, uid, { text }); } catch (err) { console.error(err); inp.value = text; toast('No se pudo enviar'); }
+    inp.focus();
+  };
+  $('#chinv').onclick = async () => {
+    const d = $('#pick');
+    d.innerHTML = '<div class="pickbox"><p class="loading">Buscando tus salas…</p></div>'; d.showModal();
+    const rooms = (await store.myRooms(me.uid).catch(() => []))
+      .filter(l => l.room.status !== 'drawn' && Date.now() < l.room.deadline && !l.room.users?.[uid]);
+    d.innerHTML = `<div class="pickbox"><h3>Invitar a una sala</h3>
+      ${rooms.length ? rooms.map(l => `<div class="prow"><span class="badge giftb">${GIFT}</span><span class="pi"><b>${esc(l.room.name)}</b><span class="small muted">Cierra en ${esc(shortLeft(l.room.deadline))}</span></span>
+        <button type="button" class="lav" data-room="${esc(l.code)}">Invitar</button></div>`).join('')
+        : '<p class="muted">No tienes salas abiertas a las que se pueda unir.</p>'}
+      <div class="actions"><button type="button" class="ghost wide" data-close>Cerrar</button></div></div>`;
+    d.onclick = async e => {
+      if (e.target === d || e.target.closest('[data-close]')) { d.close(); return; }
+      const b = e.target.closest('[data-room]'); if (!b) return;
+      const l = rooms.find(x => x.code === b.dataset.room);
+      b.disabled = true;
+      try { await store.sendMessage(me, uid, { invite: { code: l.code, name: l.room.name } }); d.close(); }
+      catch (err) { console.error(err); b.disabled = false; toast('No se pudo enviar'); }
+    };
+  };
+  app.onclick = e => {
+    const j = e.target.closest('[data-join]'); if (!j) return;
+    joinFlow(j.dataset.join, j.parentElement.querySelector('[data-jerr]'), j);
+  };
+}
+
 /* ---------- Rutas ---------- */
 function route() {
   cleanup.forEach(f => f()); cleanup = []; app.onclick = null; cornerAction = null; tok++;
@@ -593,6 +767,8 @@ function route() {
   if (m) viewRoom(m[1].toUpperCase());
   else if (h === '#/crear') viewCrear();
   else if (h === '#/perfil') viewPerfil();
+  else if (h === '#/amigos') viewAmigos();
+  else if (/^#\/chat\/[\w-]+$/.test(h)) viewChat(h.slice(7));
   else viewSalas();
   window.scrollTo(0, 0);
 }
@@ -606,6 +782,7 @@ openStore().then(s => {
   s.onAuth(p => {
     const changed = (me?.uid || null) !== (p?.uid || null);
     me = p;
+    if (changed) startFriends();
     if (!started) { started = true; window.addEventListener('hashchange', route); route(); }
     else if (changed) {
       // Al entrar, ir a "Mis salas" salvo que venga de una invitación.
