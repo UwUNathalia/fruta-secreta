@@ -2,6 +2,8 @@
 
 Amigo secreto navideño donde cada participante es una fruta.
 
+**Página:** <https://fruta-secreta.netlify.app> (Netlify publica solo cada cambio que se sube a GitHub).
+
 - **Cuenta:** cada persona crea su cuenta con nombre, usuario y contraseña. Le toca una fotito de perfil al azar (animalitos, nada de frutas) y la puede cambiar en **Perfil**.
 - **Menú de abajo** (a la izquierda en compu): **Mis salas**, **Crear sala** y **Perfil**.
 - **Mis salas:** arriba se agrega un código; abajo salen tus amigos secretos con la etiqueta **Creador** o **Invitado**.
