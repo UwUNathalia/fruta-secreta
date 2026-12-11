@@ -1,0 +1,27 @@
+rules_version = '2';
+// Reglas sencillas para un juego entre amigos.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /rooms/{code} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['name', 'max', 'deadline', 'budget', 'currency', 'hostKeyHash'])
+                    && request.resource.data.max is int && request.resource.data.max <= 30;
+      // Solo se puede cambiar la lista de frutas tomadas o hacer el sorteo.
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'status', 'pairs', 'drawnAt'])
+                    && resource.data.status != 'drawn';
+      allow delete: if false;
+
+      match /members/{fruit} {
+        allow read: if true;
+        allow create: if request.resource.data.fruit == fruit;
+        allow update, delete: if false;
+      }
+      match /wishes/{id} {
+        allow read: if true;
+        allow create, update: if request.resource.data.title is string
+                              && request.resource.data.title.size() <= 80;
+        allow delete: if true;
+      }
+    }
+  }
+}
