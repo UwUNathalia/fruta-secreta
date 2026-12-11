@@ -53,11 +53,14 @@ const AUTH_ERR = {
   'auth/wrong-password': 'Usuario o contraseña incorrectos.',
   'auth/user-not-found': 'Usuario o contraseña incorrectos.',
   'auth/invalid-email': 'Ese usuario no es válido.',
-  'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
+  'auth/weak-password': 'La contraseña debe tener al menos 4 caracteres.',
   'auth/too-many-requests': 'Demasiados intentos. Espera un ratito y vuelve a probar.',
   'auth/network-request-failed': 'Sin conexión. Revisa tu internet.',
   'auth/operation-not-allowed': 'El inicio de sesión no está activado en Firebase.',
 };
+// Firebase pide mínimo 6 caracteres; con este prefijo se puede usar
+// cualquier contraseña de 4 o más (solo números, solo letras o mezclado).
+const secret = p => `fruta-secreta:${p}`;
 const authErr = e => (AUTH_ERR[e?.code] ? err(AUTH_ERR[e.code]) : e);
 
 /* ---------- Lógica del juego (igual para Firebase y demo) ---------- */
@@ -86,9 +89,9 @@ function domain({ db, auth }) {
       name = name.trim();
       if (!name) throw err('Escribe tu nombre.');
       if (!USER_RE.test(username)) throw err('El usuario debe tener de 3 a 20 letras, números, punto o guion bajo (sin espacios).');
-      if (password.length < 6) throw err('La contraseña debe tener al menos 6 caracteres.');
+      if (password.length < 4) throw err('La contraseña debe tener al menos 4 caracteres (pueden ser solo números o solo letras).');
       signing = (async () => {
-        const uid = await auth.signUp(username, password);
+        const uid = await auth.signUp(username, secret(password));
         await db.set(`users/${uid}`, { username, name, avatar: randomAvatar(), createdAt: Date.now() });
       })();
       try { await signing; } catch (e) { throw authErr(e); } finally { signing = null; }
@@ -97,7 +100,12 @@ function domain({ db, auth }) {
     async signIn({ username, password }) {
       username = username.trim().toLowerCase();
       if (!USER_RE.test(username)) throw err('Usuario o contraseña incorrectos.');
-      try { await auth.signIn(username, password); } catch (e) { throw authErr(e); }
+      try { await auth.signIn(username, secret(password)); }
+      catch (e) {
+        // Cuentas hechas antes de este cambio usaban la contraseña tal cual.
+        if (password.length < 6) throw authErr(e);
+        try { await auth.signIn(username, password); } catch { throw authErr(e); }
+      }
     },
 
     signOut: () => auth.signOut(),

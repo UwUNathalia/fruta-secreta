@@ -145,7 +145,7 @@ function viewAuth() {
         <input id="auser" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ej. nathy_05">
         <label for="apass">Contraseña</label>
         <input id="apass" type="password" autocomplete="current-password">
-        <p class="muted small" id="ahint" hidden>Mínimo 6 caracteres. Te daremos una fotito de perfil al azar y luego la puedes cambiar.</p>
+        <p class="muted small" id="ahint" hidden>Mínimo 4 caracteres: pueden ser solo números, solo letras o mezclado. Te daremos una fotito de perfil al azar y luego la puedes cambiar.</p>
         <div class="actions"><button id="ago" class="wide">Entrar</button></div>
         <p class="err" id="aerr"></p>
       </form>
