@@ -1,8 +1,8 @@
 // Capa de datos. Con configuración de Firebase usa Auth + Firestore;
 // sin ella, un modo demo que guarda todo en este navegador.
-import { firebaseConfig } from './firebase-config.js?v=11';
-import { FRUITS } from './fruits.js?v=11';
-import { AVATARS } from './avatars.js?v=11';
+import { firebaseConfig } from './firebase-config.js?v=12';
+import { FRUITS } from './fruits.js?v=12';
+import { AVATARS } from './avatars.js?v=12';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -210,7 +210,7 @@ function domain({ db, auth }) {
         const room = await t.get(roomP(code));
         if (!room || room.status === 'drawn') return;
         const taken = room.taken || [];
-        if (taken.length < 3) throw err('Se necesitan al menos 3 frutas para el sorteo.');
+        if (taken.length < 2) throw err('Se necesitan al menos 2 frutas para el sorteo.');
         t.update(roomP(code), { status: 'drawn', pairs: makePairs(taken), drawnAt: Date.now() });
       });
     },

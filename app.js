@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=11';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=11';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=11';
+import { openStore } from './store.js?v=12';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=12';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=12';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -324,7 +324,7 @@ function viewRoom(code) {
   function maybeDraw() {
     const r = S.data.room;
     if (r.status === 'drawn' || Date.now() < r.deadline || S.drawTried) return;
-    if ((r.taken || []).length < 3 || (!my() && !isHost())) return;
+    if ((r.taken || []).length < 2 || (!my() && !isHost())) return;
     S.drawTried = true;
     store.draw(code).catch(e => console.error(e));
   }
@@ -423,7 +423,7 @@ function viewRoom(code) {
           <div class="card"><h3>Lo que pidió ${esc(fname(to))}</h3><div class="wishes">${byFruit(to).map(w => wishHTML(w, false)).join('') || '<p class="empty-note">Todavía no ha agregado regalos. Revisa más tarde.</p>'}</div></div>`
           : `<div class="card center"><h2>El sorteo ya se hizo</h2><p class="muted">${fruit ? 'Entraste después del sorteo, así que no te tocó ninguna fruta.' : 'No participaste como fruta en esta sala.'}</p></div>`;
       } else if (closed) {
-        hero = `<div class="card center hero2"><p class="cdlabel">Se acabó el tiempo</p><h2>${taken.length < 3 ? 'Faltan frutas para sortear (mínimo 3)' : 'Sorteando…'}</h2><p class="muted small">Ya nadie más puede entrar a esta sala.</p></div>`;
+        hero = `<div class="card center hero2"><p class="cdlabel">Se acabó el tiempo</p><h2>${!taken.length ? 'No se unió ninguna fruta' : taken.length < 2 ? 'No se pudo sortear: solo hay 1 fruta' : 'Sorteando…'}</h2>${fruit ? `<p class="muted small" style="margin:0">Tú eres ${esc(fname(fruit))}.</p>` : ''}<p class="muted small">Ya nadie más puede entrar a esta sala.</p></div>`;
       } else {
         hero = `<div class="card center hero2">
           ${fruit ? badge(fruit, 'mid') : ''}
@@ -472,8 +472,8 @@ function viewRoom(code) {
             <span class="pi"><b>${esc(m.name)}</b><span class="small muted">es ${esc(fname(m.fruit))}</span></span>
             ${badge(m.fruit)}${rmBtn(m)}</div>`).join('') : '<p class="empty-note">Nadie se ha unido todavía.</p>';
       $('#drawbox').innerHTML = drawn ? '<h3 style="margin:0">Sorteo hecho ✓</h3>'
-        : `<h3>Sorteo</h3><p class="muted small">${taken.length < 3 ? 'Se necesitan al menos 3 frutas.' : 'Se hará solo cuando se acabe el tiempo, o puedes hacerlo ahora.'}</p>
-           <div class="actions"><button type="button" id="drawNow" ${taken.length < 3 ? 'disabled' : ''}>${S.drawSure ? 'Toca otra vez para confirmar' : 'Sortear ahora'}</button></div>`;
+        : `<h3>Sorteo</h3><p class="muted small">${taken.length < 2 ? 'Se necesitan al menos 2 frutas.' : 'Se hará solo cuando se acabe el tiempo, o puedes hacerlo ahora.'}</p>
+           <div class="actions"><button type="button" id="drawNow" ${taken.length < 2 ? 'disabled' : ''}>${S.drawSure ? 'Toca otra vez para confirmar' : 'Sortear ahora'}</button></div>`;
     }
   }
 
