@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=9';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=9';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=9';
+import { openStore } from './store.js?v=10';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=10';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=10';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -366,7 +366,7 @@ function viewRoom(code) {
           <p class="err" id="werr"></p>
         </form>`,
       frutas: `<div class="allhead"><h2>Lo que piden las frutas</h2><input id="q" type="search" placeholder="Buscar una fruta…" aria-label="Buscar una fruta"></div><div class="fruits" id="all"></div>`,
-      gente: `<div class="card"><h2>Participantes</h2><p class="muted small">Solo tú, que creaste la sala, ves quién es cada fruta. Puedes quitar frutas antes del sorteo.</p><div id="plist"></div></div><div class="card" id="drawbox"></div>`,
+      gente: `<div class="card"><h2>Participantes</h2><p class="muted small">${fruit ? 'Como tú también juegas, no ves quién es cada fruta, para que no sepas a quién le regalas. Puedes quitar frutas antes del sorteo.' : 'Como no juegas, puedes ver quién es cada fruta. Puedes quitar frutas antes del sorteo.'}</p><div id="plist"></div></div><div class="card" id="drawbox"></div>`,
     };
     app.innerHTML = `<section class="page">
       <div class="roomhead"><a href="#/" class="back">‹ Mis salas</a><h1 class="rtitle">${esc(r.name)}</h1><div class="chips" id="chips"></div></div>
@@ -458,13 +458,19 @@ function viewRoom(code) {
     }
 
     if (S.tab === 'gente') {
-      const list = [...members].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'));
-      $('#plist').innerHTML = list.length ? list.map(m => `<div class="prow">
-          ${avatar(m.avatar)}
-          <span class="pi"><b>${esc(m.name)}${m.uid === me.uid ? ' <span class="muted small">(tú)</span>' : ''}</b><span class="small muted">es ${esc(fname(m.fruit))}</span></span>
-          ${badge(m.fruit)}
-          ${drawn ? '' : `<button type="button" class="ghost danger" data-rm="${esc(m.fruit)}">${S.sure === m.fruit ? '¿Seguro? Toca otra vez' : 'Quitar'}</button>`}
-        </div>`).join('') : '<p class="empty-note">Nadie se ha unido todavía.</p>';
+      // Si quien creó la sala también juega, solo ve las frutas (sin nombres).
+      const playing = !!fruit;
+      const list = [...members].sort((a, b) => playing
+        ? fname(a.fruit).localeCompare(fname(b.fruit), 'es')
+        : (a.name || '').localeCompare(b.name || '', 'es'));
+      const rmBtn = m => drawn ? '' : `<button type="button" class="ghost danger" data-rm="${esc(m.fruit)}">${S.sure === m.fruit ? '¿Seguro? Toca otra vez' : 'Quitar'}</button>`;
+      $('#plist').innerHTML = list.length ? list.map(m => playing
+        ? `<div class="prow">${badge(m.fruit)}
+            <span class="pi"><b>${esc(fname(m.fruit))}${m.uid === me.uid ? ' <span class="muted small">(tú)</span>' : ''}</b></span>
+            ${rmBtn(m)}</div>`
+        : `<div class="prow">${avatar(m.avatar)}
+            <span class="pi"><b>${esc(m.name)}</b><span class="small muted">es ${esc(fname(m.fruit))}</span></span>
+            ${badge(m.fruit)}${rmBtn(m)}</div>`).join('') : '<p class="empty-note">Nadie se ha unido todavía.</p>';
       $('#drawbox').innerHTML = drawn ? '<h3 style="margin:0">Sorteo hecho ✓</h3>'
         : `<h3>Sorteo</h3><p class="muted small">${taken.length < 3 ? 'Se necesitan al menos 3 frutas.' : 'Se hará solo cuando se acabe el tiempo, o puedes hacerlo ahora.'}</p>
            <div class="actions"><button type="button" id="drawNow" ${taken.length < 3 ? 'disabled' : ''}>${S.drawSure ? 'Toca otra vez para confirmar' : 'Sortear ahora'}</button></div>`;
