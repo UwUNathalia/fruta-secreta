@@ -59,7 +59,7 @@ const AUTH_ERR = {
   'auth/operation-not-allowed': 'El inicio de sesión no está activado en Firebase.',
 };
 // Firebase pide mínimo 6 caracteres; con este prefijo se puede usar
-// cualquier contraseña de 4 o más (solo números, solo letras o mezclado).
+// cualquier contraseña de 4 caracteres o más.
 const secret = p => `fruta-secreta:${p}`;
 const authErr = e => (AUTH_ERR[e?.code] ? err(AUTH_ERR[e.code]) : e);
 
@@ -89,7 +89,7 @@ function domain({ db, auth }) {
       name = name.trim();
       if (!name) throw err('Escribe tu nombre.');
       if (!USER_RE.test(username)) throw err('El usuario debe tener de 3 a 20 letras, números, punto o guion bajo (sin espacios).');
-      if (password.length < 4) throw err('La contraseña debe tener al menos 4 caracteres (pueden ser solo números o solo letras).');
+      if (password.length < 4) throw err('La contraseña debe tener al menos 4 caracteres.');
       signing = (async () => {
         const uid = await auth.signUp(username, secret(password));
         await db.set(`users/${uid}`, { username, name, avatar: randomAvatar(), createdAt: Date.now() });

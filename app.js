@@ -145,7 +145,8 @@ function viewAuth() {
         <input id="auser" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ej. nathy_05">
         <label for="apass">Contraseña</label>
         <input id="apass" type="password" autocomplete="current-password">
-        <p class="muted small" id="ahint" hidden>Mínimo 4 caracteres: pueden ser solo números, solo letras o mezclado. Te daremos una fotito de perfil al azar y luego la puedes cambiar.</p>
+        <div id="fpass2" hidden><label for="apass2">Repite tu contraseña</label><input id="apass2" type="password" autocomplete="new-password"></div>
+        <p class="muted small" id="ahint" hidden>La contraseña puede ser la que quieras, mínimo 4 caracteres. Te daremos una fotito de perfil al azar y luego la puedes cambiar.</p>
         <div class="actions"><button id="ago" class="wide">Entrar</button></div>
         <p class="err" id="aerr"></p>
       </form>
@@ -155,7 +156,7 @@ function viewAuth() {
   const setMode = m => {
     mode = m;
     app.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-selected', b.dataset.m === m));
-    $('#fname').hidden = $('#ahint').hidden = m !== 'up';
+    $('#fname').hidden = $('#fpass2').hidden = $('#ahint').hidden = m !== 'up';
     $('#ago').textContent = m === 'up' ? 'Crear mi cuenta' : 'Entrar';
     $('#apass').autocomplete = m === 'up' ? 'new-password' : 'current-password';
     $('#aerr').textContent = '';
@@ -167,6 +168,8 @@ function viewAuth() {
     const username = $('#auser').value, password = $('#apass').value;
     try {
       if (!username.trim() || !password) throw uerr('Escribe tu usuario y contraseña.');
+      if (mode === 'up' && password.length < 4) throw uerr('La contraseña debe tener al menos 4 caracteres.');
+      if (mode === 'up' && password !== $('#apass2').value) throw uerr('Las contraseñas no coinciden. Escríbela igual las 2 veces.');
       if (mode === 'up') { await store.signUp({ username, name: $('#aname').value, password }); toast('¡Cuenta creada! Te tocó una fotito al azar.'); }
       else await store.signIn({ username, password });
     } catch (err) { $('#aerr').textContent = err.user ? err.message : 'Algo falló, intenta otra vez.'; console.error(err); btn.disabled = false; }
