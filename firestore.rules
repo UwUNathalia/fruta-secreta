@@ -5,7 +5,7 @@ service cloud.firestore {
     match /rooms/{code} {
       allow read: if true;
       allow create: if request.resource.data.keys().hasAll(['name', 'max', 'deadline', 'budget', 'currency', 'hostKeyHash'])
-                    && request.resource.data.max is int && request.resource.data.max <= 30;
+                    && request.resource.data.max is int && request.resource.data.max <= 100;
       // Solo se puede cambiar la lista de frutas tomadas o hacer el sorteo.
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'status', 'pairs', 'drawnAt'])
                     && resource.data.status != 'drawn';

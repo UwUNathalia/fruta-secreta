@@ -2,7 +2,7 @@
 
 Amigo secreto navideño donde cada participante es una fruta.
 
-- **Quien organiza** crea una sala: nombre, máximo de frutas (hasta 30), fecha y hora del sorteo y tope de dinero del regalo. Recibe un código de 6 letras para compartir.
+- **Quien organiza** crea una sala: nombre, máximo de frutas (hasta 100), fecha y hora del sorteo y tope de dinero del regalo. Recibe un código de 6 letras para compartir.
 - **Cada participante** entra con el código, escribe su nombre y un PIN, y toca **"Averiguar mi fruta"**: le sale una fruta al azar que nadie más tiene.
 - Cada fruta arma su **lista de deseos**, con todas las opciones que quiera: qué quiere, descripción, enlace de referencia (opcional) e imagen de referencia (opcional).
 - Las demás personas solo ven las frutas, no los nombres.
