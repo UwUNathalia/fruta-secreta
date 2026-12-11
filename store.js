@@ -1,21 +1,29 @@
-// Capa de datos: Firebase Firestore si hay configuración, si no, modo demo (localStorage).
+// Capa de datos. Con configuración de Firebase usa Auth + Firestore;
+// sin ella, un modo demo que guarda todo en este navegador.
 import { firebaseConfig } from './firebase-config.js';
 import { FRUITS } from './fruits.js';
+import { AVATARS } from './avatars.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+export const USER_RE = /^[a-z0-9_.]{3,20}$/;
+const EMAIL_DOMAIN = 'usuarios.fruta-secreta.app';
 
-function err(msg) { const e = new Error(msg); e.user = true; return e; }
+export function err(msg) { const e = new Error(msg); e.user = true; return e; }
+const randomAvatar = () => AVATARS[Math.floor(Math.random() * AVATARS.length)].id;
 
-// Elige una fruta libre al azar.
+// Primero se reparten las 20 frutas más conocidas; cuando se acaban,
+// las siguientes 20, y así.
 function pickFruit(taken) {
-  const free = FRUITS.filter(f => !taken.includes(f.id));
-  if (!free.length) throw err('Ya no quedan frutas libres.');
-  return free[Math.floor(Math.random() * free.length)].id;
+  for (let t = 0; t < FRUITS.length; t += 20) {
+    const free = FRUITS.slice(t, t + 20).filter(f => !taken.includes(f.id));
+    if (free.length) return free[Math.floor(Math.random() * free.length)].id;
+  }
+  throw err('Ya no quedan frutas libres.');
 }
 
-// Baraja y forma un solo círculo: cada fruta regala a la siguiente.
-// Así nadie se puede tocar a sí mismo.
+// Baraja y forma un solo círculo: cada fruta regala a la siguiente,
+// así nadie se toca a sí mismo.
 export function makePairs(ids) {
   const a = [...ids];
   for (let i = a.length - 1; i > 0; i--) {
@@ -29,135 +37,274 @@ export function makePairs(ids) {
 
 function checkJoin(room, now) {
   if (!room) throw err('No existe una sala con ese código.');
-  if (room.status === 'drawn') throw err('El sorteo de esta sala ya se hizo.');
-  if (now >= room.deadline) throw err('El registro de esta sala ya cerró.');
+  if (room.status === 'drawn' || now >= room.deadline) throw err('Esta sala ya cerró: se acabó el tiempo y ya nadie más puede entrar.');
   if ((room.taken || []).length >= room.max) throw err('La sala está llena.');
 }
 
-function checkDraw(room) {
-  if (!room || room.status === 'drawn') return null;
-  const taken = room.taken || [];
-  if (taken.length < 3) throw err('Se necesitan al menos 3 frutas para el sorteo.');
-  return makePairs(taken);
+async function sha(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/* ---------------- Modo demo (localStorage) ---------------- */
-function demoStore() {
-  const KEY = 'fruta-secreta-demo';
-  const listeners = new Set();
-  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { rooms: {} }; } catch { return { rooms: {} }; } };
-  const save = db => { localStorage.setItem(KEY, JSON.stringify(db)); listeners.forEach(f => f()); };
-  window.addEventListener('storage', e => { if (e.key === KEY) listeners.forEach(f => f()); });
-  const snap = code => {
-    const r = load().rooms[code];
-    if (!r) return { room: null, members: [], wishes: [] };
-    const { members = {}, wishes = {}, ...room } = r;
-    return { room: { code, ...room }, members: Object.values(members), wishes: Object.entries(wishes).map(([id, w]) => ({ id, ...w })) };
-  };
-  const mutate = (code, fn) => { const db = load(); const r = db.rooms[code]; const out = fn(r, db); save(db); return out; };
+const AUTH_ERR = {
+  'auth/email-already-in-use': 'Ese usuario ya existe, elige otro.',
+  'auth/invalid-credential': 'Usuario o contraseña incorrectos.',
+  'auth/invalid-login-credentials': 'Usuario o contraseña incorrectos.',
+  'auth/wrong-password': 'Usuario o contraseña incorrectos.',
+  'auth/user-not-found': 'Usuario o contraseña incorrectos.',
+  'auth/invalid-email': 'Ese usuario no es válido.',
+  'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
+  'auth/too-many-requests': 'Demasiados intentos. Espera un ratito y vuelve a probar.',
+  'auth/network-request-failed': 'Sin conexión. Revisa tu internet.',
+  'auth/operation-not-allowed': 'El inicio de sesión no está activado en Firebase.',
+};
+const authErr = e => (AUTH_ERR[e?.code] ? err(AUTH_ERR[e.code]) : e);
+
+/* ---------- Lógica del juego (igual para Firebase y demo) ---------- */
+function domain({ db, auth }) {
+  const roomP = c => `rooms/${c}`;
+  let signing = null;
+
   return {
-    isDemo: true,
-    async createRoom(data) {
-      const db = load(); let code; do code = newCode(); while (db.rooms[code]);
-      db.rooms[code] = { ...data, status: 'open', taken: [], createdAt: Date.now(), members: {}, wishes: {} };
-      save(db); return code;
-    },
-    async getRoom(code) { return snap(code).room; },
-    watch(code, cb) {
-      const f = () => cb(snap(code)); listeners.add(f); f();
-      return () => listeners.delete(f);
-    },
-    async join(code, member) {
-      return mutate(code, r => {
-        checkJoin(r && { ...r }, Date.now());
-        if (Object.values(r.members).some(m => m.nameKey === member.nameKey)) throw err('Ese nombre ya está registrado en la sala. Usa "Ya me registré".');
-        const fruit = pickFruit(r.taken);
-        r.taken.push(fruit);
-        r.members[fruit] = { ...member, fruit, joinedAt: Date.now() };
-        return fruit;
+    isDemo: db.isDemo,
+
+    onAuth(cb) {
+      return auth.onChange(async u => {
+        if (!u) return cb(null);
+        if (signing) await signing.catch(() => {});
+        let p = await db.get(`users/${u.uid}`).catch(() => null);
+        if (!p) {
+          p = { username: u.username, name: u.username, avatar: randomAvatar(), createdAt: Date.now() };
+          await db.set(`users/${u.uid}`, p).catch(() => {});
+        }
+        cb({ uid: u.uid, ...p });
       });
     },
-    async findMember(code, nameKey) { return snap(code).members.find(m => m.nameKey === nameKey) || null; },
-    async addWish(code, w) { mutate(code, r => { r.wishes[Math.random().toString(36).slice(2, 12)] = { ...w, createdAt: Date.now() }; }); },
-    async updateWish(code, id, patch) { mutate(code, r => { Object.assign(r.wishes[id], patch); }); },
-    async deleteWish(code, id) { mutate(code, r => { delete r.wishes[id]; }); },
-    async draw(code) {
-      mutate(code, r => { const pairs = checkDraw(r); if (pairs) Object.assign(r, { status: 'drawn', pairs, drawnAt: Date.now() }); });
+
+    async signUp({ username, name, password }) {
+      username = username.trim().toLowerCase();
+      name = name.trim();
+      if (!name) throw err('Escribe tu nombre.');
+      if (!USER_RE.test(username)) throw err('El usuario debe tener de 3 a 20 letras, números, punto o guion bajo (sin espacios).');
+      if (password.length < 6) throw err('La contraseña debe tener al menos 6 caracteres.');
+      signing = (async () => {
+        const uid = await auth.signUp(username, password);
+        await db.set(`users/${uid}`, { username, name, avatar: randomAvatar(), createdAt: Date.now() });
+      })();
+      try { await signing; } catch (e) { throw authErr(e); } finally { signing = null; }
     },
-  };
-}
 
-/* ---------------- Firebase Firestore ---------------- */
-async function firebaseStore() {
-  const V = '10.12.2';
-  const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
-  const fs = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
-  const { getFirestore, doc, collection, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, runTransaction, query, where } = fs;
-  const db = getFirestore(initializeApp(firebaseConfig));
-  const roomRef = code => doc(db, 'rooms', code);
-  const members = code => collection(db, 'rooms', code, 'members');
-  const wishes = code => collection(db, 'rooms', code, 'wishes');
+    async signIn({ username, password }) {
+      username = username.trim().toLowerCase();
+      if (!USER_RE.test(username)) throw err('Usuario o contraseña incorrectos.');
+      try { await auth.signIn(username, password); } catch (e) { throw authErr(e); }
+    },
 
-  return {
-    isDemo: false,
-    async createRoom(data) {
-      for (let i = 0; i < 5; i++) {
+    signOut: () => auth.signOut(),
+
+    async saveProfile(uid, { name, avatar }) {
+      await db.update(`users/${uid}`, { name, avatar });
+    },
+
+    async myRooms(uid) {
+      const links = await db.list(`users/${uid}/rooms`);
+      const rooms = await Promise.all(links.map(l => db.get(roomP(l.id)).catch(() => null)));
+      return links
+        .map((l, i) => ({ ...l, code: l.id, room: rooms[i] && { code: l.id, ...rooms[i] } }))
+        .filter(x => x.room && (x.room.host === uid || x.room.users?.[uid]))
+        .sort((a, b) => (b.at || 0) - (a.at || 0));
+    },
+
+    async createRoom(me, data) {
+      for (let i = 0; i < 6; i++) {
         const code = newCode();
-        const ok = await runTransaction(db, async tx => {
-          if ((await tx.get(roomRef(code))).exists()) return false;
-          tx.set(roomRef(code), { ...data, status: 'open', taken: [], createdAt: Date.now() });
+        const ok = await db.tx(async t => {
+          if (await t.get(roomP(code))) return false;
+          t.set(roomP(code), { ...data, host: me.uid, hostName: me.name, status: 'open', taken: [], users: {}, createdAt: Date.now() });
           return true;
         });
-        if (ok) return code;
+        if (ok) {
+          await db.set(`users/${me.uid}/rooms/${code}`, { name: data.name, role: 'host', at: Date.now() });
+          return code;
+        }
       }
       throw err('No se pudo crear la sala, intenta otra vez.');
     },
-    async getRoom(code) { const s = await getDoc(roomRef(code)); return s.exists() ? { code, ...s.data() } : null; },
-    watch(code, cb) {
-      const state = { room: null, members: [], wishes: [] };
-      const got = new Set();
-      const set = (k, v) => { state[k] = v; got.add(k); if (got.size === 3) cb({ ...state }); };
-      const onErr = e => { console.error(e); cb({ ...state, error: e.message }); };
+
+    async getRoom(code) { const r = await db.get(roomP(code)); return r ? { code, ...r } : null; },
+
+    async join(code, me) {
+      const { fruit, room } = await db.tx(async t => {
+        const room = await t.get(roomP(code));
+        if (room?.users?.[me.uid]) return { fruit: room.users[me.uid], room };
+        checkJoin(room, Date.now());
+        const taken = room.taken || [];
+        const fruit = pickFruit(taken);
+        t.update(roomP(code), { taken: [...taken, fruit], users: { ...(room.users || {}), [me.uid]: fruit } });
+        t.set(`${roomP(code)}/members/${fruit}`, { fruit, uid: me.uid, name: me.name, avatar: me.avatar, joinedAt: Date.now() });
+        return { fruit, room };
+      });
+      await db.set(`users/${me.uid}/rooms/${code}`, { name: room.name, role: room.host === me.uid ? 'host' : 'guest', at: Date.now() });
+      return fruit;
+    },
+
+    // Quien creó la sala puede quitar una fruta (antes del sorteo).
+    async removeFruit(code, fruit) {
+      const uid = await db.tx(async t => {
+        const room = await t.get(roomP(code));
+        if (!room) throw err('La sala no existe.');
+        if (room.status === 'drawn') throw err('El sorteo ya se hizo, ya no se pueden quitar frutas.');
+        const users = { ...(room.users || {}) };
+        const uid = Object.keys(users).find(k => users[k] === fruit);
+        if (uid) delete users[uid];
+        t.update(roomP(code), { taken: (room.taken || []).filter(f => f !== fruit), users });
+        t.del(`${roomP(code)}/members/${fruit}`);
+        return uid;
+      });
+      const wishes = await db.list(`${roomP(code)}/wishes`);
+      await Promise.all(wishes.filter(w => w.fruit === fruit).map(w => db.del(`${roomP(code)}/wishes/${w.id}`).catch(() => {})));
+      if (uid) {
+        const room = await db.get(roomP(code));
+        if (room?.host !== uid) await db.del(`users/${uid}/rooms/${code}`).catch(() => {});
+      }
+    },
+
+    watchRoom(code, cb) {
+      const st = {};
+      const push = () => {
+        if (!('room' in st && 'members' in st && 'wishes' in st)) return;
+        cb({ room: st.room && { code, ...st.room }, members: st.members, wishes: st.wishes });
+      };
+      const onErr = e => { console.error(e); cb({ error: e.message, room: st.room ? { code, ...st.room } : null, members: st.members || [], wishes: st.wishes || [] }); };
       const u = [
-        onSnapshot(roomRef(code), s => set('room', s.exists() ? { code, ...s.data() } : null), onErr),
-        onSnapshot(members(code), s => set('members', s.docs.map(d => d.data())), onErr),
-        onSnapshot(wishes(code), s => set('wishes', s.docs.map(d => ({ id: d.id, ...d.data() }))), onErr),
+        db.watchDoc(roomP(code), v => { st.room = v; push(); }, onErr),
+        db.watchCol(`${roomP(code)}/members`, v => { st.members = v; push(); }, onErr),
+        db.watchCol(`${roomP(code)}/wishes`, v => { st.wishes = v; push(); }, onErr),
       ];
       return () => u.forEach(f => f());
     },
-    async join(code, member) {
-      const dup = await getDocs(query(members(code), where('nameKey', '==', member.nameKey)));
-      if (!dup.empty) throw err('Ese nombre ya está registrado en la sala. Usa "Ya me registré".');
-      return runTransaction(db, async tx => {
-        const s = await tx.get(roomRef(code));
-        const room = s.exists() ? s.data() : null;
-        checkJoin(room, Date.now());
-        const fruit = pickFruit(room.taken || []);
-        tx.update(roomRef(code), { taken: [...(room.taken || []), fruit] });
-        tx.set(doc(members(code), fruit), { ...member, fruit, joinedAt: Date.now() });
-        return fruit;
-      });
-    },
-    async findMember(code, nameKey) {
-      const s = await getDocs(query(members(code), where('nameKey', '==', nameKey)));
-      return s.empty ? null : s.docs[0].data();
-    },
-    async addWish(code, w) { await addDoc(wishes(code), { ...w, createdAt: Date.now() }); },
-    async updateWish(code, id, patch) { await updateDoc(doc(wishes(code), id), patch); },
-    async deleteWish(code, id) { await deleteDoc(doc(wishes(code), id)); },
+
+    async addWish(code, w) { await db.add(`${roomP(code)}/wishes`, { ...w, createdAt: Date.now() }); },
+    async updateWish(code, id, patch) { await db.update(`${roomP(code)}/wishes/${id}`, patch); },
+    async deleteWish(code, id) { await db.del(`${roomP(code)}/wishes/${id}`); },
+
     async draw(code) {
-      await runTransaction(db, async tx => {
-        const s = await tx.get(roomRef(code));
-        const pairs = checkDraw(s.exists() ? s.data() : null);
-        if (pairs) tx.update(roomRef(code), { status: 'drawn', pairs, drawnAt: Date.now() });
+      await db.tx(async t => {
+        const room = await t.get(roomP(code));
+        if (!room || room.status === 'drawn') return;
+        const taken = room.taken || [];
+        if (taken.length < 3) throw err('Se necesitan al menos 3 frutas para el sorteo.');
+        t.update(roomP(code), { status: 'drawn', pairs: makePairs(taken), drawnAt: Date.now() });
       });
     },
   };
 }
 
+/* ---------- Firebase ---------- */
+async function firebaseBackend() {
+  const V = '10.12.2';
+  const [{ initializeApp }, fs, au] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`),
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`),
+  ]);
+  const app = initializeApp(firebaseConfig);
+  const fdb = fs.getFirestore(app);
+  const fauth = au.getAuth(app);
+  const d = p => fs.doc(fdb, p), c = p => fs.collection(fdb, p);
+  const data = s => (s.exists() ? s.data() : null);
+  const rows = s => s.docs.map(x => ({ id: x.id, ...x.data() }));
+  const db = {
+    isDemo: false,
+    get: async p => data(await fs.getDoc(d(p))),
+    set: (p, v) => fs.setDoc(d(p), v),
+    update: (p, v) => fs.updateDoc(d(p), v),
+    del: p => fs.deleteDoc(d(p)),
+    add: async (p, v) => (await fs.addDoc(c(p), v)).id,
+    list: async p => rows(await fs.getDocs(c(p))),
+    tx: fn => fs.runTransaction(fdb, t => fn({
+      get: async p => data(await t.get(d(p))),
+      set: (p, v) => t.set(d(p), v),
+      update: (p, v) => t.update(d(p), v),
+      del: p => t.delete(d(p)),
+    })),
+    watchDoc: (p, cb, onErr) => fs.onSnapshot(d(p), s => cb(data(s)), onErr),
+    watchCol: (p, cb, onErr) => fs.onSnapshot(c(p), s => cb(rows(s)), onErr),
+  };
+  const email = u => `${u}@${EMAIL_DOMAIN}`;
+  const auth = {
+    onChange: cb => au.onAuthStateChanged(fauth, u => cb(u ? { uid: u.uid, username: (u.email || '').split('@')[0] } : null)),
+    signUp: async (u, p) => (await au.createUserWithEmailAndPassword(fauth, email(u), p)).user.uid,
+    signIn: async (u, p) => { await au.signInWithEmailAndPassword(fauth, email(u), p); },
+    signOut: () => au.signOut(fauth),
+  };
+  return { db, auth };
+}
+
+/* ---------- Modo demo (localStorage) ---------- */
+function demoBackend() {
+  const KEY = 'fruta-secreta-demo2', AKEY = 'fruta-secreta-demo2-me';
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  const listeners = new Set(), authL = new Set();
+  const notify = () => listeners.forEach(f => f());
+  const save = m => { localStorage.setItem(KEY, JSON.stringify(m)); setTimeout(notify); };
+  const clone = v => (v == null ? null : JSON.parse(JSON.stringify(v)));
+  const listOf = (m, p) => Object.keys(m)
+    .filter(k => k.startsWith(p + '/') && !k.slice(p.length + 1).includes('/'))
+    .map(k => ({ id: k.slice(p.length + 1), ...m[k] }));
+  const ops = m => ({
+    get: async p => clone(m[p]),
+    set: (p, v) => { m[p] = clone(v); },
+    update: (p, v) => { if (!m[p]) throw new Error('No existe ' + p); Object.assign(m[p], clone(v)); },
+    del: p => { delete m[p]; },
+  });
+  const watch = (read, cb) => {
+    let last;
+    const f = () => { const v = JSON.stringify(read(load()) ?? null); if (v !== last) { last = v; cb(JSON.parse(v)); } };
+    listeners.add(f); setTimeout(f);
+    return () => listeners.delete(f);
+  };
+  const db = {
+    isDemo: true,
+    get: async p => clone(load()[p]),
+    set: async (p, v) => { const m = load(); m[p] = clone(v); save(m); },
+    update: async (p, v) => { const m = load(); ops(m).update(p, v); save(m); },
+    del: async p => { const m = load(); delete m[p]; save(m); },
+    add: async (p, v) => { const m = load(); const id = Math.random().toString(36).slice(2, 12); m[`${p}/${id}`] = clone(v); save(m); return id; },
+    list: async p => clone(listOf(load(), p)),
+    tx: async fn => { const m = load(); const out = await fn(ops(m)); save(m); return out; },
+    watchDoc: (p, cb) => watch(m => m[p], cb),
+    watchCol: (p, cb) => watch(m => listOf(m, p), cb),
+  };
+  const current = () => { try { return JSON.parse(localStorage.getItem(AKEY)); } catch { return null; } };
+  const authNotify = () => { const u = current(); authL.forEach(f => f(u)); };
+  const setCur = u => { if (u) localStorage.setItem(AKEY, JSON.stringify(u)); else localStorage.removeItem(AKEY); setTimeout(authNotify); };
+  window.addEventListener('storage', e => { if (e.key === KEY) notify(); if (e.key === AKEY) authNotify(); });
+  const fail = code => Object.assign(new Error(code), { code });
+  const auth = {
+    onChange: cb => { authL.add(cb); setTimeout(() => cb(current())); return () => authL.delete(cb); },
+    signUp: async (u, p) => {
+      const m = load(); const acc = m._auth || {};
+      if (acc[u]) throw fail('auth/email-already-in-use');
+      const uid = 'u' + Math.random().toString(36).slice(2, 12);
+      acc[u] = { uid, h: await sha(`${u}:${p}`) }; m._auth = acc; save(m);
+      setCur({ uid, username: u });
+      return uid;
+    },
+    signIn: async (u, p) => {
+      const a = (load()._auth || {})[u];
+      if (!a || a.h !== await sha(`${u}:${p}`)) throw fail('auth/invalid-credential');
+      setCur({ uid: a.uid, username: u });
+    },
+    signOut: async () => setCur(null),
+  };
+  return { db, auth };
+}
+
 export async function openStore() {
-  if (firebaseConfig && firebaseConfig.projectId) {
-    try { return await firebaseStore(); } catch (e) { console.error('Firebase no cargó, usando modo demo', e); }
+  const forceDemo = new URLSearchParams(location.search).has('demo');
+  if (!forceDemo && firebaseConfig && firebaseConfig.projectId) {
+    try { return domain(await firebaseBackend()); } catch (e) { console.error('Firebase no cargó, usando modo demo', e); }
   }
-  return demoStore();
+  return domain(demoBackend());
 }

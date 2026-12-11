@@ -1,26 +1,16 @@
 import { openStore } from './store.js';
 import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const ls = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
-  del(k) { try { localStorage.removeItem(k); } catch {} },
-};
 const CURRENCIES = ['MXN', 'USD', 'COP', 'PEN', 'CLP', 'ARS', 'BOB', 'GTQ', 'EUR'];
 const money = (n, cur) => { try { return new Intl.NumberFormat('es', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n); } catch { return `${n} ${cur}`; } };
 const fmtDate = ms => new Date(ms).toLocaleString('es', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-const nameKey = s => s.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
-
-async function hash(text) {
-  if (crypto?.subtle) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-  }
-  let h = 5381; for (const c of text) h = (h * 33 + c.charCodeAt(0)) >>> 0; return 'x' + h.toString(16);
-}
+const nameKey = s => s.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const uerr = m => Object.assign(new Error(m), { user: true });
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('on');
@@ -32,19 +22,32 @@ function badge(fruitId, cls = '') {
   if (!f) return `<span class="badge empty ${cls}" aria-hidden="true"></span>`;
   return `<span class="badge ${cls}" style="--c:${f.color}" title="${esc(f.name)}">${fruitSVG(fruitId)}</span>`;
 }
+function avatar(id, cls = '') {
+  const a = avatarById(id) || AVATARS[0];
+  return `<span class="avatar ${cls}" style="--c:${a.bg}" title="${esc(a.name)}">${avatarSVG(a.id)}</span>`;
+}
 const fname = id => fruitById(id)?.name || '?';
 const GIFT = `<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="#5b3a5e" stroke-width="2.5" stroke-linejoin="round"><rect x="8" y="20" width="32" height="22" rx="4" fill="#fff"/><rect x="5" y="13" width="38" height="9" rx="3" fill="#ffb3cb"/><path d="M24 13v29" stroke="#ff9bbd" stroke-width="5"/><path d="M24 13c-4-8-13-7-10-1 2 3 10 1 10 1zm0 0c4-8 13-7 10-1-2 3-10 1-10 1z" fill="#c9b8f5"/></g></svg>`;
-const BOWL = ['fresa', 'pina', 'uva', 'sandia', 'cereza', 'durazno', 'platano', 'kiwi', 'limon', 'pera', 'mango', 'arandano', 'coco', 'pitahaya', 'manzana'];
 
-function countdown(ms) {
+function parts(ms) {
   let s = Math.max(0, Math.floor((ms - Date.now()) / 1000));
   const d = Math.floor(s / 86400); s %= 86400;
   const h = Math.floor(s / 3600); s %= 3600;
   const m = Math.floor(s / 60); s %= 60;
-  return d ? `${d} d ${h} h ${m} min` : `${h} h ${m} min ${s} s`;
+  return { d, h, m, s };
+}
+const pad = n => String(n).padStart(2, '0');
+function shortLeft(ms) { const { d, h, m } = parts(ms); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; }
+function cdHTML(ms) {
+  const p = parts(ms);
+  return [['d', 'días'], ['h', 'horas'], ['m', 'min'], ['s', 'seg']]
+    .map(([k, l]) => `<div class="cdbox"><b data-cd="${k}">${k === 'd' ? p.d : pad(p[k])}</b><span>${l}</span></div>`).join('');
+}
+function updateCd(ms) {
+  const p = parts(ms);
+  document.querySelectorAll('[data-cd]').forEach(el => { const k = el.dataset.cd; el.textContent = k === 'd' ? p.d : pad(p[k]); });
 }
 
-// Reduce una imagen a máx 640 px en JPEG para que quepa en la base de datos.
 function shrinkImage(file) {
   return new Promise((res, rej) => {
     const img = new Image();
@@ -60,39 +63,171 @@ function shrinkImage(file) {
     img.src = URL.createObjectURL(file);
   });
 }
-
 function cleanUrl(u) {
   u = (u || '').trim(); if (!u) return '';
   if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
   try { return new URL(u).href; } catch { return ''; }
 }
 
-let store, stopWatch = null, tick = null;
+let store, me = null, cleanup = [], cornerAction = null, revealing = false, tok = 0;
+const onLeave = f => cleanup.push(f);
 
-/* ---------------- Inicio ---------------- */
-function viewHome() {
-  const def = new Date(); def.setDate(def.getDate() + 7); def.setHours(18, 0, 0, 0);
-  const local = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  app.innerHTML = `
-  <section class="band hero"><div class="wrap homehero">
-    <div>
-      <p class="sub">Amigo secreto navideño</p>
-      <h1>Fruta secreta</h1>
-      <p>Cada quien es una fruta. Crea una sala, comparte el código, descubre tu fruta, pide tus regalos y, el día del sorteo, te tocará regalarle a otra fruta.</p>
+/* ---------- Esquina y menú ---------- */
+function setCorner(fruitId) {
+  const b = $('#me');
+  if (!me) { b.hidden = true; return; }
+  b.hidden = false;
+  const label = fruitId ? `En esta sala eres ${fname(fruitId)}` : 'Mi perfil';
+  b.innerHTML = fruitId ? badge(fruitId, 'corner') : avatar(me.avatar, 'corner');
+  b.title = label; b.setAttribute('aria-label', label);
+  b.classList.toggle('isfruit', !!fruitId);
+}
+function setNav(tab) {
+  document.querySelectorAll('#tabbar a').forEach(a => {
+    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+
+/* ---------- Revelar fruta ---------- */
+async function revealJoin(code) {
+  const d = $('#reveal');
+  d.innerHTML = `<div class="reveal"><p class="muted" style="margin:0">¿Qué fruta soy?</p><span class="rv">${badge(FRUITS[0].id, 'big spin')}</span><h2 class="rvn">Buscando tu fruta…</h2></div>`;
+  d.oncancel = e => e.preventDefault();
+  d.showModal();
+  revealing = true;
+  const rv = $('.rv', d);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const timer = reduce ? null : setInterval(() => { rv.innerHTML = badge(FRUITS[Math.floor(Math.random() * FRUITS.length)].id, 'big spin'); }, 90);
+  const started = Date.now();
+  try {
+    const fruit = await store.join(code, me);
+    await wait(Math.max(0, (reduce ? 300 : 1800) - (Date.now() - started)));
+    clearInterval(timer);
+    rv.innerHTML = badge(fruit, 'big land');
+    $('.rvn', d).textContent = `¡Eres ${fname(fruit)}!`;
+    await wait(1900);
+    return fruit;
+  } finally { clearInterval(timer); revealing = false; d.close(); }
+}
+
+async function joinFlow(code, errEl, btn) {
+  errEl.textContent = '';
+  if (btn) btn.disabled = true;
+  try {
+    if (!/^[A-Z0-9]{6}$/.test(code)) throw uerr('El código tiene 6 letras o números.');
+    const room = await store.getRoom(code);
+    if (!room) throw uerr('No existe una sala con ese código.');
+    if (!room.users?.[me.uid] && room.host !== me.uid) {
+      if (room.status === 'drawn' || Date.now() >= room.deadline) throw uerr('Esta sala ya cerró: se acabó el tiempo y ya nadie más puede entrar.');
+      if ((room.taken || []).length >= room.max) throw uerr('La sala está llena.');
+      await revealJoin(code);
+    }
+    location.hash = `#/sala/${code}`;
+  } catch (e) { errEl.textContent = e.user ? e.message : 'Algo falló, intenta otra vez.'; console.error(e); }
+  if (btn) btn.disabled = false;
+}
+
+/* ---------- Iniciar sesión ---------- */
+function viewAuth() {
+  $('#tabbar').hidden = true; setCorner();
+  app.innerHTML = `<section class="auth">
+    <div class="authart" aria-hidden="true">${['fresa', 'pina', 'uva', 'sandia', 'kiwi'].map((id, i) => `<span class="float" style="animation-delay:${i * -0.6}s">${badge(id)}</span>`).join('')}</div>
+    <h1>Fruta secreta</h1>
+    <p class="muted">El amigo secreto donde cada quien es una fruta.</p>
+    <div class="card authcard">
+      <div class="seg" role="tablist">
+        <button type="button" role="tab" data-m="in" aria-selected="true">Entrar</button>
+        <button type="button" role="tab" data-m="up" aria-selected="false">Crear cuenta</button>
+      </div>
+      <form id="auth" novalidate>
+        <div id="fname" hidden><label for="aname">Tu nombre</label><input id="aname" maxlength="40" autocomplete="name" placeholder="Como te dicen tus amigos"></div>
+        <label for="auser">Usuario</label>
+        <input id="auser" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="ej. nathy_05">
+        <label for="apass">Contraseña</label>
+        <input id="apass" type="password" autocomplete="current-password">
+        <p class="muted small" id="ahint" hidden>Mínimo 6 caracteres. Te daremos una fotito de perfil al azar y luego la puedes cambiar.</p>
+        <div class="actions"><button id="ago" class="wide">Entrar</button></div>
+        <p class="err" id="aerr"></p>
+      </form>
     </div>
-    <div class="bowl" aria-hidden="true">${BOWL.map((id, i) => `<span class="float" style="animation-delay:${(i % 5) * -0.6}s">${badge(id)}</span>`).join('')}</div>
-  </div></section>
-  <section class="band" style="padding-top:0"><div class="wrap grid2 lift">
-    <form class="card t-mint" id="join">
-      <h2>Unirme a una sala</h2>
-      <p class="muted small">Escribe el código que te pasó quien organiza.</p>
-      <label for="jcode">Código de la sala</label>
-      <input id="jcode" maxlength="6" autocomplete="off" placeholder="Ej. K7PQ2M" style="text-transform:uppercase;letter-spacing:.15em;font-weight:800" required>
-      <div class="actions"><button>Entrar</button></div>
+  </section>`;
+  let mode = 'in';
+  const setMode = m => {
+    mode = m;
+    app.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-selected', b.dataset.m === m));
+    $('#fname').hidden = $('#ahint').hidden = m !== 'up';
+    $('#ago').textContent = m === 'up' ? 'Crear mi cuenta' : 'Entrar';
+    $('#apass').autocomplete = m === 'up' ? 'new-password' : 'current-password';
+    $('#aerr').textContent = '';
+  };
+  app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setMode(b.dataset.m));
+  $('#auth').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('#ago'); btn.disabled = true; $('#aerr').textContent = '';
+    const username = $('#auser').value, password = $('#apass').value;
+    try {
+      if (!username.trim() || !password) throw uerr('Escribe tu usuario y contraseña.');
+      if (mode === 'up') { await store.signUp({ username, name: $('#aname').value, password }); toast('¡Cuenta creada! Te tocó una fotito al azar.'); }
+      else await store.signIn({ username, password });
+    } catch (err) { $('#aerr').textContent = err.user ? err.message : 'Algo falló, intenta otra vez.'; console.error(err); btn.disabled = false; }
+  };
+}
+
+/* ---------- Mis salas ---------- */
+async function viewSalas() {
+  const t = tok;
+  setNav('salas'); setCorner();
+  app.innerHTML = `<section class="page">
+    <form class="card addcode" id="join">
+      <h2>Agregar código</h2>
+      <p class="muted small">¿Te invitaron? Escribe el código de la sala para descubrir tu fruta.</p>
+      <div class="inline">
+        <input id="jcode" maxlength="6" autocomplete="off" placeholder="K7PQ2M" aria-label="Código de la sala" class="codein">
+        <button>Unirme</button>
+      </div>
       <p class="err" id="jerr"></p>
     </form>
+    <h2 class="sect">Mis amigos secretos</h2>
+    <div class="rooms" id="rooms"><p class="loading">Cargando tus salas…</p></div>
+  </section>`;
+  $('#jcode').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  $('#join').onsubmit = e => { e.preventDefault(); joinFlow($('#jcode').value.trim().toUpperCase(), $('#jerr'), e.submitter); };
+
+  let list;
+  try { list = await store.myRooms(me.uid); } catch (e) { console.error(e); list = null; }
+  if (t !== tok) return;
+  const box = $('#rooms');
+  if (!list) { box.innerHTML = '<p class="empty-note">No se pudieron cargar tus salas. Revisa tu conexión.</p>'; return; }
+  if (!list.length) {
+    box.innerHTML = `<div class="card center emptyrooms">
+      <div class="authart" aria-hidden="true">${['cereza', 'mango', 'coco'].map(id => badge(id)).join('')}</div>
+      <h3>Aún no estás en ningún amigo secreto</h3>
+      <p class="muted small">Agrega un código de arriba o crea tu propia sala.</p>
+      <a class="btn mint" href="#/crear">Crear una sala</a></div>`;
+    return;
+  }
+  box.innerHTML = list.map(l => {
+    const r = l.room, fruit = r.users?.[me.uid], host = r.host === me.uid;
+    const st = r.status === 'drawn' ? (fruit ? '¡Ya puedes ver tu fruta secreta!' : 'Sorteo hecho')
+      : Date.now() >= r.deadline ? 'Sorteando…' : `Sorteo en ${shortLeft(r.deadline)}`;
+    return `<a class="roomitem" href="#/sala/${esc(l.code)}">
+      ${fruit ? badge(fruit) : `<span class="badge giftb">${GIFT}</span>`}
+      <span class="ri"><b class="rname">${esc(r.name)}</b>
+        <span class="ritags"><span class="tag ${host ? 'host' : 'guest'}">${host ? 'Creador' : 'Invitado'}</span><span class="small muted">${st}</span></span>
+      </span>
+      <span class="chev" aria-hidden="true">›</span></a>`;
+  }).join('');
+}
+
+/* ---------- Crear sala ---------- */
+function viewCrear() {
+  setNav('crear'); setCorner();
+  const def = new Date(); def.setDate(def.getDate() + 7); def.setHours(18, 0, 0, 0);
+  const local = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  app.innerHTML = `<section class="page">
     <form class="card t-lav" id="create">
       <h2>Crear una sala</h2>
+      <p class="muted small">Pon las reglas del intercambio. Luego compartes el código con tus amigos.</p>
       <label for="cname">Nombre del intercambio</label>
       <input id="cname" maxlength="60" placeholder="Navidad de la oficina" required>
       <div class="row">
@@ -103,122 +238,121 @@ function viewHome() {
         <div><label for="cbudget">Tope del regalo</label><input id="cbudget" type="number" min="0" step="1" value="500" required></div>
         <div><label for="ccur">Moneda</label><select id="ccur">${CURRENCIES.map(c => `<option>${c}</option>`).join('')}</select></div>
       </div>
-      <p class="muted small">Hasta esa fecha se pueden registrar las frutas; al llegar, el sorteo se hace solo y nadie se toca a sí mismo.</p>
-      <div class="actions"><button class="mint">Crear sala</button></div>
+      <label class="check"><input type="checkbox" id="cplay" checked> Yo también participo (me toca una fruta)</label>
+      <p class="muted small">Hasta esa fecha se pueden unir las frutas. Cuando se acabe el tiempo ya nadie más puede entrar y el sorteo se hace solo, sin que a nadie le toque su propia fruta.</p>
+      <div class="actions"><button class="wide">Crear sala</button></div>
       <p class="err" id="cerr"></p>
     </form>
-  </div></section>
-  <section class="band" style="padding-top:0"><div class="wrap card">
-    <h2>Cómo funciona</h2>
-    <div class="steps">
-      <div>${badge('fresa')}<span><b>Crea la sala</b><br><span class="muted small">Pones el tope de dinero, el máximo de personas y la fecha.</span></span></div>
-      <div>${badge('pina')}<span><b>Comparte el código</b><br><span class="muted small">Cada quien entra y descubre qué fruta es, sin repetir.</span></span></div>
-      <div>${badge('uva')}<span><b>Pide tus regalos</b><br><span class="muted small">Agrega las opciones que quieras, con foto, descripción y enlace.</span></span></div>
-      <div>${badge('sandia')}<span><b>Sorteo automático</b><br><span class="muted small">En la fecha se reparte quién le regala a qué fruta.</span></span></div>
-    </div>
-  </div></section>`;
-
-  $('#join').onsubmit = async e => {
-    e.preventDefault();
-    const code = $('#jcode').value.trim().toUpperCase();
-    const room = await store.getRoom(code).catch(() => null);
-    if (!room) { $('#jerr').textContent = 'No existe una sala con ese código.'; return; }
-    location.hash = `#/sala/${code}`;
-  };
+  </section>`;
   $('#create').onsubmit = async e => {
     e.preventDefault();
     const btn = e.submitter; btn.disabled = true; $('#cerr').textContent = '';
     try {
       const deadline = new Date($('#cdate').value).getTime();
-      if (!(deadline > Date.now())) throw Object.assign(new Error('La fecha del sorteo debe ser en el futuro.'), { user: true });
+      if (!(deadline > Date.now())) throw uerr('La fecha del sorteo debe ser en el futuro.');
       const max = Math.min(MAX_PEOPLE, Math.max(3, parseInt($('#cmax').value, 10) || 3));
-      const hostKey = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
-      const code = await store.createRoom({
+      const code = await store.createRoom(me, {
         name: $('#cname').value.trim(), max, deadline,
         budget: Math.max(0, Number($('#cbudget').value) || 0), currency: $('#ccur').value,
-        hostKeyHash: await hash(hostKey),
       });
-      ls.set(`fs-host-${code}`, hostKey);
+      if ($('#cplay').checked) await revealJoin(code).catch(err => console.error(err));
       location.hash = `#/sala/${code}`;
-      toast('Sala creada. Comparte el código.');
-    } catch (err) { $('#cerr').textContent = err.user ? err.message : 'No se pudo crear la sala.'; console.error(err); }
-    btn.disabled = false;
+      toast('Sala creada. ¡Comparte el código!');
+    } catch (err) { $('#cerr').textContent = err.user ? err.message : 'No se pudo crear la sala.'; console.error(err); btn.disabled = false; }
   };
 }
 
-/* ---------------- Sala ---------------- */
-function viewRoom(code) {
-  const S = { code, data: null, me: ls.get(`fs-me-${code}`), isHost: false, key: '', editing: null, newImg: undefined, drawTried: false, revealing: false };
-  app.innerHTML = '<p class="loading">Abriendo la sala…</p>';
+/* ---------- Perfil ---------- */
+function viewPerfil() {
+  setNav('perfil'); setCorner();
+  app.innerHTML = `<section class="page">
+    <form class="card profile" id="pform">
+      <div class="phead"><span id="pav">${avatar(me.avatar, 'xl')}</span>
+        <div><h2 id="pname">${esc(me.name)}</h2><p class="muted" style="margin:0">@${esc(me.username)}</p></div></div>
+      <label for="pn">Tu nombre</label>
+      <input id="pn" maxlength="40" value="${esc(me.name)}" required>
+      <fieldset class="avgrid"><legend>Escoge tu fotito</legend>
+        ${AVATARS.map(a => `<label class="avopt"><input type="radio" name="av" value="${a.id}" ${a.id === me.avatar ? 'checked' : ''}>${avatar(a.id)}<span>${esc(a.name)}</span></label>`).join('')}
+      </fieldset>
+      <div class="actions"><button class="wide">Guardar cambios</button></div>
+      <p class="err" id="perr"></p>
+    </form>
+    <div class="card center"><button type="button" class="ghost" id="logout">Cerrar sesión</button></div>
+  </section>`;
+  const form = $('#pform');
+  form.onchange = () => { const v = form.av.value; if (v) $('#pav').innerHTML = avatar(v, 'xl'); };
+  $('#pn').oninput = e => { $('#pname').textContent = e.target.value || me.name; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.submitter; btn.disabled = true; $('#perr').textContent = '';
+    const name = $('#pn').value.trim(), av = form.av.value || me.avatar;
+    try {
+      await store.saveProfile(me.uid, { name, avatar: av });
+      me = { ...me, name, avatar: av }; setCorner(); toast('¡Perfil guardado!');
+    } catch (err) { $('#perr').textContent = 'No se pudo guardar.'; console.error(err); }
+    btn.disabled = false;
+  };
+  $('#logout').onclick = () => store.signOut();
+}
 
-  const hostKey = ls.get(`fs-host-${code}`);
-  stopWatch = store.watch(code, async data => {
-    if (data.error && !data.room) { app.innerHTML = `<div class="band wrap"><div class="card"><h2>No se pudo abrir la sala</h2><p class="muted">${esc(data.error)}</p></div></div>`; return; }
-    if (!data.room) { app.innerHTML = `<div class="band wrap"><div class="card"><h2>Esa sala no existe</h2><p class="muted">Revisa el código.</p><a class="btn" href="#/">Volver</a></div></div>`; return; }
-    S.data = data;
-    if (hostKey && !S.isHost) S.isHost = (await hash(hostKey)) === data.room.hostKeyHash;
-    if (S.me && !data.members.some(m => m.fruit === S.me)) { S.me = null; ls.del(`fs-me-${code}`); }
-    maybeDraw();
-    render();
-  });
-  tick = setInterval(() => {
-    if (!S.data) return;
-    for (const id of ['#cd', '#cd2']) { const el = $(id); if (el) el.textContent = countdown(S.data.room.deadline); }
-    if (!S.closedSeen && Date.now() >= S.data.room.deadline) { S.closedSeen = true; maybeDraw(); render(); }
+/* ---------- Sala ---------- */
+function viewRoom(code) {
+  setNav('salas');
+  const S = { data: null, tab: 'inicio', key: '', editing: null, newImg: undefined, drawTried: false, sure: null, drawSure: false, closed: null };
+  app.innerHTML = '<p class="loading">Abriendo la sala…</p>';
+  setCorner();
+
+  onLeave(store.watchRoom(code, data => {
+    if (data.error && !data.room) { app.innerHTML = `<section class="page"><div class="card center"><h2>No se pudo abrir la sala</h2><p class="muted">${esc(data.error)}</p><a class="btn" href="#/">Volver</a></div></section>`; S.key = ''; return; }
+    if (!data.room) { app.innerHTML = `<section class="page"><div class="card center"><h2>Esa sala no existe</h2><p class="muted">Revisa el código.</p><a class="btn" href="#/">Volver</a></div></section>`; S.key = ''; return; }
+    S.data = data; maybeDraw(); render();
+  }));
+  const timer = setInterval(() => {
+    if (!S.data?.room) return;
+    updateCd(S.data.room.deadline);
+    if ((Date.now() >= S.data.room.deadline) !== S.closed) { maybeDraw(); render(); }
   }, 1000);
+  onLeave(() => clearInterval(timer));
+
+  const my = () => S.data.room.users?.[me.uid] || null;
+  const isHost = () => S.data.room.host === me.uid;
+  const byFruit = id => S.data.wishes.filter(w => w.fruit === id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 
   function maybeDraw() {
     const r = S.data.room;
     if (r.status === 'drawn' || Date.now() < r.deadline || S.drawTried) return;
-    if ((r.taken || []).length < 3) return;
+    if ((r.taken || []).length < 3 || (!my() && !isHost())) return;
     S.drawTried = true;
     store.draw(code).catch(e => console.error(e));
   }
 
   function render() {
-    if (S.revealing) return;
-    const { room } = S.data;
-    const closed = Date.now() >= room.deadline;
-    const key = [S.me || '', room.status, closed, S.isHost].join('|');
+    if (revealing || !S.data) return;
+    const r = S.data.room, fruit = my(), host = isHost();
+    S.closed = Date.now() >= r.deadline;
+    setCorner(fruit);
+    cornerAction = fruit ? () => setTab('lista') : null;
+    if ((S.tab === 'lista' && !fruit) || (S.tab === 'gente' && !host)) S.tab = 'inicio';
+    const key = [S.tab, fruit, r.status, S.closed, host].join('|');
     if (key !== S.key) { S.key = key; skeleton(); }
     paint();
   }
+  function setTab(t) { if (S.tab === t) return; S.tab = t; render(); window.scrollTo(0, 0); }
 
-  // Partes que no cambian mientras escribes (formularios).
   function skeleton() {
-    const { room } = S.data;
-    const closed = Date.now() >= room.deadline;
-    const drawn = room.status === 'drawn';
-    let main = '';
-    if (!S.me) {
-      main = `<div class="grid2">
-        ${!closed && !drawn ? `<form class="card t-pink" id="reg">
-          <h2>¿Qué fruta soy?</h2>
-          <p class="muted small">Tu nombre solo lo ve quien organiza; las demás personas solo verán tu fruta.</p>
-          <label for="rname">Tu nombre</label><input id="rname" maxlength="40" autocomplete="name" required>
-          <label for="rpin">Crea un PIN de 4 a 6 números</label><input id="rpin" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required>
-          <p class="muted small">Con tu nombre y PIN podrás volver a entrar desde otro celular o computadora.</p>
-          <div class="actions"><button>Averiguar mi fruta</button></div>
-          <p class="err" id="rerr"></p>
-        </form>` : `<div class="card t-peach"><h2>${drawn ? 'El sorteo ya se hizo' : 'El registro cerró'}</h2><p class="muted">Si te registraste, entra con tu nombre y PIN para ver ${drawn ? 'a qué fruta le regalas' : 'tu fruta'}.</p></div>`}
-        <form class="card t-mint" id="login">
-          <h2>Ya me registré</h2>
-          <label for="lname">Tu nombre</label><input id="lname" maxlength="40" required>
-          <label for="lpin">Tu PIN</label><input id="lpin" inputmode="numeric" maxlength="6" required>
-          <div class="actions"><button class="mint">Entrar</button></div>
-          <p class="err" id="lerr"></p>
-        </form>
-      </div>`;
-    } else {
-      main = `<div class="grid2">
-        <div class="card reveal t-lav" id="mine"></div>
-        <div class="card ${drawn ? 'target' : 't-peach'}" id="target"></div>
-      </div>
-      <div class="card t-pink" style="margin-top:22px">
-        <h2>Mi lista de deseos</h2>
-        <p class="muted small">Agrega todas las opciones que quieras; así quien te regale tiene de dónde escoger. Recuerda el tope de <b id="bud"></b>.</p>
-        <div class="wishes" id="mylist"></div>
-        <form id="wform" style="margin-top:18px">
+    const r = S.data.room, fruit = my(), host = isHost();
+    if (!fruit && !host) {
+      app.innerHTML = `<section class="page"><div class="card center outsider" id="out"></div></section>`;
+      return;
+    }
+    const tabs = [['inicio', 'Inicio'], fruit && ['lista', 'Mi lista'], ['frutas', 'Frutas'], host && ['gente', 'Participantes']].filter(Boolean);
+    const panes = {
+      inicio: `<div id="hero"></div><div id="info"></div>`,
+      lista: `<div class="card mefruit" id="mefruit"></div>
+        <div class="card"><h2>Mi lista de deseos</h2>
+          <p class="muted small">Agrega todas las opciones que quieras; así quien te regale tiene de dónde escoger. Tope: <b>${esc(money(r.budget, r.currency))}</b>.</p>
+          <div class="wishes" id="mylist"></div></div>
+        <form class="card t-pink" id="wform">
           <h3 id="wtitle">Agregar un regalo</h3>
           <label for="wname">¿Qué te gustaría?</label><input id="wname" maxlength="80" placeholder="Ej. Taza de gatito" required>
           <label for="wdesc">Descripción <span class="muted">(color, talla, modelo…)</span></label><textarea id="wdesc" maxlength="500"></textarea>
@@ -227,19 +361,16 @@ function viewRoom(code) {
           <div id="wprev"></div>
           <div class="actions"><button id="wsave">Guardar regalo</button><button type="button" class="ghost" id="wcancel" hidden>Cancelar edición</button></div>
           <p class="err" id="werr"></p>
-        </form>
-      </div>`;
-    }
-    app.innerHTML = `
-      <section class="band hero"><div class="wrap" id="head"></div></section>
-      <section class="band"><div class="wrap">
-        ${main}
-        <div id="host"></div>
-        <div class="allhead"><h2>Lo que piden las frutas</h2><input id="q" type="search" placeholder="Buscar una fruta…" aria-label="Buscar una fruta"></div>
-        <div class="fruits" id="all"></div>
-        ${S.me ? `<p style="margin-top:24px"><button class="link" id="logout">No soy esta fruta / salir</button></p>` : ''}
-      </div></section>
-      <dialog id="zoom"><img alt="Imagen de referencia"></dialog>`;
+        </form>`,
+      frutas: `<div class="allhead"><h2>Lo que piden las frutas</h2><input id="q" type="search" placeholder="Buscar una fruta…" aria-label="Buscar una fruta"></div><div class="fruits" id="all"></div>`,
+      gente: `<div class="card"><h2>Participantes</h2><p class="muted small">Solo tú, que creaste la sala, ves quién es cada fruta. Puedes quitar frutas antes del sorteo.</p><div id="plist"></div></div><div class="card" id="drawbox"></div>`,
+    };
+    app.innerHTML = `<section class="page">
+      <div class="roomhead"><a href="#/" class="back">‹ Mis salas</a><h1 class="rtitle">${esc(r.name)}</h1><div class="chips" id="chips"></div></div>
+      <div class="seg roomtabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>
+      <div id="pane">${panes[S.tab]}</div>
+    </section>
+    <dialog id="zoom"><img alt="Imagen de referencia"></dialog>`;
     bind();
   }
 
@@ -254,143 +385,129 @@ function viewRoom(code) {
       </div></div>`;
   }
 
-  // Partes que se actualizan en vivo.
   function paint() {
-    const { room, members, wishes } = S.data;
-    const taken = room.taken || [];
-    const drawn = room.status === 'drawn';
-    const closed = Date.now() >= room.deadline;
-    const link = `${location.origin}${location.pathname}#/sala/${code}`;
-    $('#head').innerHTML = `
-      <p class="sub">Fruta secreta</p>
-      <h1>${esc(room.name)}</h1>
-      <div class="chips">
-        <span class="chip pk">Tope ${esc(money(room.budget, room.currency))}</span>
-        <span class="chip lv">Sorteo: ${esc(fmtDate(room.deadline))}</span>
-        <span class="chip mn">${drawn ? 'Sorteo hecho' : closed ? (taken.length < 3 ? 'Faltan frutas para sortear (mínimo 3)' : 'Sorteando…') : `Faltan <span id="cd">${countdown(room.deadline)}</span>`}</span>
-      </div>
-      <div class="meter" role="img" aria-label="${taken.length} de ${room.max} frutas"><i style="width:${Math.min(100, taken.length / room.max * 100)}%"></i></div>
-      <p class="small muted" style="margin:6px 0 0"><b>${taken.length} de ${room.max}</b> frutas registradas</p>
-      ${taken.length ? `<div class="garland">${taken.map(id => badge(id)).join('')}</div>` : ''}
-      <div class="codebox"><span class="small muted">Código</span><span class="code">${esc(code)}</span><button type="button" class="lav" id="copy">Copiar invitación</button></div>`;
-    $('#copy').onclick = async () => {
-      const text = `¡Únete a la fruta secreta "${room.name}"! Código: ${code}\n${link}`;
-      try { await navigator.clipboard.writeText(text); toast('Invitación copiada'); } catch { toast(`Código: ${code}`); }
-    };
+    const { room: r, members } = S.data;
+    const fruit = my(), host = isHost(), taken = r.taken || [], drawn = r.status === 'drawn', closed = S.closed;
 
-    const byFruit = id => wishes.filter(w => w.fruit === id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-
-    if (S.me) {
-      $('#mine').innerHTML = `<p class="muted" style="margin:0">Eres</p>${badge(S.me, 'big')}<p class="youare">${esc(fname(S.me))}</p>
-        <p class="muted small" style="margin:0">${drawn ? 'Alguien te va a regalar algo de tu lista.' : 'Nadie sabe que eres tú. Arma tu lista de deseos.'}</p>`;
-      const t = $('#target');
-      if (drawn) {
-        const to = room.pairs?.[S.me];
-        t.innerHTML = to ? `<p class="muted" style="margin:0">Tu fruta secreta es</p>
-          <div class="fhead">${badge(to, 'big')}<h2 style="margin:0">${esc(fname(to))}</h2></div>
-          <p class="muted small">Tope: ${esc(money(room.budget, room.currency))}. ¡Que no se entere!</p>
-          <div class="wishes">${byFruit(to).map(w => wishHTML(w, false)).join('') || '<p class="empty-note">Todavía no ha agregado regalos. Revisa más tarde.</p>'}</div>`
-          : `<h2>No entraste al sorteo</h2><p class="muted">Te registraste después del sorteo.</p>`;
-      } else {
-        t.innerHTML = `<h2>Tu fruta secreta</h2><p class="muted">Se revelará el ${esc(fmtDate(room.deadline))}.</p>
-          ${closed ? '' : `<p class="count" id="cd2">${countdown(room.deadline)}</p>`}
-          <p class="muted small">Ese día el sorteo se hace solo y a nadie le toca su propia fruta.</p>`;
-      }
-      $('#bud').textContent = money(room.budget, room.currency);
-      const mine = byFruit(S.me);
-      $('#mylist').innerHTML = mine.map(w => wishHTML(w, true)).join('') || '<p class="empty-note">Aún no agregas regalos. ¡Pide lo que quieras!</p>';
+    if (!fruit && !host) {
+      const full = taken.length >= r.max;
+      $('#out').innerHTML = `<div class="authart" aria-hidden="true">${['fresa', 'uva', 'pina'].map(id => badge(id)).join('')}</div>
+        <p class="muted" style="margin:0">Te invitaron a</p><h1 class="rtitle">${esc(r.name)}</h1>
+        <div class="chips center"><span class="chip pk">Tope ${esc(money(r.budget, r.currency))}</span><span class="chip lv">${taken.length}/${r.max} frutas</span></div>
+        ${drawn || closed ? `<h3>Esta sala ya cerró</h3><p class="muted">Se acabó el tiempo y ya nadie más puede entrar.</p>`
+          : full ? `<h3>La sala está llena</h3><p class="muted">Ya no quedan lugares.</p>`
+          : `<p class="muted">Cierra en ${esc(shortLeft(r.deadline))}. Al entrar te tocará una fruta al azar.</p>
+             <div class="actions center"><button id="joinbtn">¿Qué fruta soy?</button></div><p class="err" id="oerr"></p>`}
+        <p><a href="#/">Volver a mis salas</a></p>`;
+      const jb = $('#joinbtn');
+      if (jb) jb.onclick = async () => {
+        jb.disabled = true;
+        try { await revealJoin(code); S.key = ''; render(); }
+        catch (e) { render(); const o = $('#oerr'); if (o) o.textContent = e.user ? e.message : 'Algo falló, intenta otra vez.'; console.error(e); }
+      };
+      return;
     }
 
-    // Panel del anfitrión
-    if (S.isHost) {
-      const names = members.map(m => m.name).sort((a, b) => a.localeCompare(b, 'es'));
-      $('#host').innerHTML = `<div class="card t-mint" style="margin-top:22px">
-        <h2>Panel de quien organiza</h2>
-        <p class="muted small">Solo este navegador ve esto. Ves quién se registró, pero no qué fruta es cada quien.</p>
-        ${names.length ? `<ul class="names">${names.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '<p class="empty-note">Nadie se ha registrado todavía.</p>'}
-        ${drawn ? `<p><b>Sorteo hecho.</b></p>` : `<div class="actions"><button type="button" id="drawNow" ${taken.length < 3 ? 'disabled' : ''}>Sortear ahora</button></div>
-          <p class="muted small">${taken.length < 3 ? 'Se necesitan al menos 3 frutas.' : 'Si no, el sorteo se hará solo en la fecha.'}</p>`}
+    $('#chips').innerHTML = `<span class="chip pk">Tope ${esc(money(r.budget, r.currency))}</span><span class="chip lv">${taken.length}/${r.max} frutas</span>
+      ${drawn ? '<span class="chip mn">Sorteo hecho</span>' : closed ? '<span class="chip bt">Cerrada</span>' : ''}`;
+
+    if (S.tab === 'inicio') {
+      let hero;
+      if (drawn) {
+        const to = fruit && r.pairs?.[fruit];
+        hero = to ? `<div class="card target center"><p class="cdlabel">Tu fruta secreta es</p>${badge(to, 'big')}<h2 class="youare">${esc(fname(to))}</h2>
+            <p class="muted small" style="margin:0">Tope ${esc(money(r.budget, r.currency))}. ¡Que no se entere!</p></div>
+          <div class="card"><h3>Lo que pidió ${esc(fname(to))}</h3><div class="wishes">${byFruit(to).map(w => wishHTML(w, false)).join('') || '<p class="empty-note">Todavía no ha agregado regalos. Revisa más tarde.</p>'}</div></div>`
+          : `<div class="card center"><h2>El sorteo ya se hizo</h2><p class="muted">${fruit ? 'Entraste después del sorteo, así que no te tocó ninguna fruta.' : 'No participaste como fruta en esta sala.'}</p></div>`;
+      } else if (closed) {
+        hero = `<div class="card center hero2"><p class="cdlabel">Se acabó el tiempo</p><h2>${taken.length < 3 ? 'Faltan frutas para sortear (mínimo 3)' : 'Sorteando…'}</h2><p class="muted small">Ya nadie más puede entrar a esta sala.</p></div>`;
+      } else {
+        hero = `<div class="card center hero2">
+          ${fruit ? badge(fruit, 'mid') : ''}
+          <p class="cdlabel">${fruit ? 'Vas a ver la fruta que te toca en' : 'El sorteo será en'}</p>
+          <div class="cd" role="timer">${cdHTML(r.deadline)}</div>
+          <p class="muted small" style="margin:0">${esc(fmtDate(r.deadline))}</p></div>`;
+      }
+      $('#hero').innerHTML = hero;
+      $('#info').innerHTML = `<div class="card">
+        <div class="meter" role="img" aria-label="${taken.length} de ${r.max} frutas"><i style="width:${Math.min(100, taken.length / r.max * 100)}%"></i></div>
+        <p class="small muted" style="margin:6px 0 0"><b>${taken.length} de ${r.max}</b> frutas en la sala</p>
+        ${taken.length ? `<div class="garland">${taken.map(id => badge(id)).join('')}</div>` : ''}
+        ${!closed && !drawn ? `<div class="codebox"><span class="small muted">Código</span><span class="code">${esc(code)}</span><button type="button" class="lav" id="copy">Copiar invitación</button></div>
+          <p class="muted small" style="margin-bottom:0">Cuando se acabe el tiempo ya nadie más podrá entrar.</p>` : ''}
+        ${host && !fruit && !closed && !drawn && taken.length < r.max ? `<div class="actions"><button type="button" class="mint" id="joinme">Participar yo también</button></div>` : ''}
       </div>`;
-      const d = $('#drawNow');
-      if (d) d.onclick = async () => {
-        if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = 'Toca otra vez para confirmar'; return; }
-        d.disabled = true;
-        try { await store.draw(code); toast('¡Sorteo hecho!'); } catch (e) { toast(e.user ? e.message : 'No se pudo sortear'); d.disabled = false; }
-      };
-    } else $('#host').innerHTML = '';
+    }
 
-    paintAll();
-  }
+    if (S.tab === 'lista') {
+      $('#mefruit').innerHTML = `${badge(fruit, 'mid')}<div><p class="muted small" style="margin:0">En esta sala eres</p><h2 style="margin:0">${esc(fname(fruit))}</h2>
+        <p class="muted small" style="margin:0">${drawn ? 'Alguien te va a regalar algo de tu lista.' : 'Nadie sabe que eres tú.'}</p></div>`;
+      $('#mylist').innerHTML = byFruit(fruit).map(w => wishHTML(w, true)).join('') || '<p class="empty-note">Aún no agregas regalos. ¡Pide lo que quieras!</p>';
+    }
 
-  function paintAll() {
-    const { room, wishes } = S.data;
-    const taken = room.taken || [];
-    const byFruit = id => wishes.filter(w => w.fruit === id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-    const q = nameKey($('#q')?.value || '');
-    const shown = taken.filter(id => !q || nameKey(fname(id)).includes(q));
-    $('#all').innerHTML = !taken.length ? '<p class="empty-note">Aún no hay frutas en la sala. ¡Sé la primera!</p>'
-      : !shown.length ? '<p class="empty-note">Ninguna fruta con ese nombre.</p>' : shown.map(id => {
-      const ws = byFruit(id);
-      return `<div class="card"><div class="fhead">${badge(id)}<h3 style="margin:0">${esc(fname(id))}${id === S.me ? ' <span class="muted small">(tú)</span>' : ''}</h3></div>
-        <div class="wishes">${ws.map(w => wishHTML(w, false)).join('') || '<p class="empty-note">Todavía sin regalos.</p>'}</div></div>`;
-    }).join('');
+    if (S.tab === 'frutas') {
+      const q = nameKey($('#q').value || '');
+      const shown = taken.filter(id => !q || nameKey(fname(id)).includes(q));
+      $('#all').innerHTML = !taken.length ? '<p class="empty-note">Aún no hay frutas en la sala.</p>'
+        : !shown.length ? '<p class="empty-note">Ninguna fruta con ese nombre.</p>'
+        : shown.map(id => `<div class="card"><div class="fhead">${badge(id)}<h3>${esc(fname(id))}${id === fruit ? ' <span class="muted small">(tú)</span>' : ''}</h3></div>
+            <div class="wishes">${byFruit(id).map(w => wishHTML(w, false)).join('') || '<p class="empty-note">Todavía sin regalos.</p>'}</div></div>`).join('');
+    }
+
+    if (S.tab === 'gente') {
+      const list = [...members].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'));
+      $('#plist').innerHTML = list.length ? list.map(m => `<div class="prow">
+          ${avatar(m.avatar)}
+          <span class="pi"><b>${esc(m.name)}${m.uid === me.uid ? ' <span class="muted small">(tú)</span>' : ''}</b><span class="small muted">es ${esc(fname(m.fruit))}</span></span>
+          ${badge(m.fruit)}
+          ${drawn ? '' : `<button type="button" class="ghost danger" data-rm="${esc(m.fruit)}">${S.sure === m.fruit ? '¿Seguro? Toca otra vez' : 'Quitar'}</button>`}
+        </div>`).join('') : '<p class="empty-note">Nadie se ha unido todavía.</p>';
+      $('#drawbox').innerHTML = drawn ? '<h3 style="margin:0">Sorteo hecho ✓</h3>'
+        : `<h3>Sorteo</h3><p class="muted small">${taken.length < 3 ? 'Se necesitan al menos 3 frutas.' : 'Se hará solo cuando se acabe el tiempo, o puedes hacerlo ahora.'}</p>
+           <div class="actions"><button type="button" id="drawNow" ${taken.length < 3 ? 'disabled' : ''}>${S.drawSure ? 'Toca otra vez para confirmar' : 'Sortear ahora'}</button></div>`;
+    }
   }
 
   function bind() {
-    $('#q').oninput = paintAll;
-    app.onclick = e => {
-      const z = e.target.closest('[data-zoom]');
-      if (z) { const d = $('#zoom'); $('img', d).src = z.src; d.showModal(); return; }
-      if (e.target.id === 'zoom') e.target.close();
-    };
-    const reg = $('#reg');
-    if (reg) reg.onsubmit = async e => {
-      e.preventDefault();
-      const name = $('#rname').value.trim(), pin = $('#rpin').value.trim();
-      if (!/^\d{4,6}$/.test(pin)) { $('#rerr').textContent = 'El PIN debe tener de 4 a 6 números.'; return; }
-      const btn = e.submitter; btn.disabled = true; $('#rerr').textContent = '';
-      const pinHash = await hash(`${code}:${pin}`);
-      const spin = startReveal();
-      try {
-        const fruit = await store.join(code, { name, nameKey: nameKey(name), pinHash });
-        await spin.land(fruit);
-        S.me = fruit; ls.set(`fs-me-${code}`, fruit);
-        render();
-      } catch (err) {
-        spin.cancel();
-        $('#rerr').textContent = err.user ? err.message : 'Algo falló, intenta otra vez.'; console.error(err); btn.disabled = false;
-      }
-    };
-    const login = $('#login');
-    if (login) login.onsubmit = async e => {
-      e.preventDefault();
-      const m = await store.findMember(code, nameKey($('#lname').value));
-      if (!m || m.pinHash !== await hash(`${code}:${$('#lpin').value.trim()}`)) { $('#lerr').textContent = 'Nombre o PIN incorrectos.'; return; }
-      S.me = m.fruit; ls.set(`fs-me-${code}`, m.fruit); render();
-    };
-    const lo = $('#logout');
-    if (lo) lo.onclick = () => { S.me = null; ls.del(`fs-me-${code}`); render(); };
+    app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+    const q = $('#q'); if (q) q.oninput = paint;
 
-    const wf = $('#wform');
-    if (!wf) return;
-    const resetForm = () => {
-      wf.reset(); S.editing = null; S.newImg = undefined;
-      $('#wprev').innerHTML = ''; $('#wtitle').textContent = 'Agregar un regalo'; $('#wcancel').hidden = true;
-    };
-    const showPrev = src => { $('#wprev').innerHTML = src ? `<img class="preview" src="${esc(src)}" alt="Vista previa"><button type="button" class="link" id="wrm">Quitar imagen</button>` : ''; const rm = $('#wrm'); if (rm) rm.onclick = () => { S.newImg = null; $('#wimg').value = ''; showPrev(''); }; };
-    $('#wimg').onchange = async e => {
-      const f = e.target.files[0]; if (!f) return;
-      try { S.newImg = await shrinkImage(f); showPrev(S.newImg); } catch (err) { $('#werr').textContent = err.message; }
-    };
-    $('#wcancel').onclick = resetForm;
-    $('#mylist').onclick = async e => {
-      const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
+    app.onclick = async e => {
+      const t = e.target;
+      const z = t.closest('[data-zoom]');
+      if (z) { const d = $('#zoom'); $('img', d).src = z.src; d.showModal(); return; }
+      if (t.id === 'zoom') { t.close(); return; }
+      if (t.closest('#copy')) {
+        const r = S.data.room;
+        const text = `¡Únete a la fruta secreta "${r.name}"! Código: ${code}\n${location.origin}${location.pathname}#/sala/${code}`;
+        try { await navigator.clipboard.writeText(text); toast('Invitación copiada'); } catch { toast(`Código: ${code}`); }
+        return;
+      }
+      const jm = t.closest('#joinme');
+      if (jm) { jm.disabled = true; try { await revealJoin(code); S.key = ''; render(); } catch (err) { toast(err.user ? err.message : 'No se pudo'); jm.disabled = false; render(); } return; }
+      const dn = t.closest('#drawNow');
+      if (dn) {
+        if (!S.drawSure) { S.drawSure = true; paint(); return; }
+        dn.disabled = true;
+        try { await store.draw(code); toast('¡Sorteo hecho!'); } catch (err) { toast(err.user ? err.message : 'No se pudo sortear'); }
+        S.drawSure = false; paint();
+        return;
+      }
+      const rm = t.closest('[data-rm]');
+      if (rm) {
+        const f = rm.dataset.rm;
+        if (S.sure !== f) { S.sure = f; paint(); return; }
+        rm.disabled = true; S.sure = null;
+        try { await store.removeFruit(code, f); toast(`Quitaste a ${fname(f)}`); } catch (err) { toast(err.user ? err.message : 'No se pudo quitar'); console.error(err); paint(); }
+        return;
+      }
+      const ed = t.closest('[data-edit]'), del = t.closest('[data-del]');
       if (ed) {
         const w = S.data.wishes.find(x => x.id === ed.dataset.edit); if (!w) return;
         S.editing = w.id; S.newImg = undefined;
         $('#wname').value = w.title; $('#wdesc').value = w.desc || ''; $('#wurl').value = w.url || '';
         showPrev(w.img); $('#wtitle').textContent = 'Editar regalo'; $('#wcancel').hidden = false;
-        wf.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#wname').focus();
+        $('#wform').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#wname').focus();
       }
       if (del) {
         if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = '¿Seguro?'; return; }
@@ -398,67 +515,68 @@ function viewRoom(code) {
         if (S.editing === del.dataset.del) resetForm();
       }
     };
+
+    const wf = $('#wform');
+    if (!wf) return;
+    $('#wimg').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { S.newImg = await shrinkImage(f); showPrev(S.newImg); } catch (err) { $('#werr').textContent = err.message; }
+    };
+    $('#wcancel').onclick = resetForm;
     wf.onsubmit = async e => {
       e.preventDefault();
       const btn = $('#wsave'); btn.disabled = true; $('#werr').textContent = '';
-      const rawUrl = $('#wurl').value.trim();
-      const url = cleanUrl(rawUrl);
+      const rawUrl = $('#wurl').value.trim(), url = cleanUrl(rawUrl);
       if (rawUrl && !url) { $('#werr').textContent = 'Ese enlace no parece válido.'; btn.disabled = false; return; }
       const data = { title: $('#wname').value.trim(), desc: $('#wdesc').value.trim(), url };
       if (S.newImg !== undefined) data.img = S.newImg || '';
       try {
         if (S.editing) { await store.updateWish(code, S.editing, data); toast('Regalo actualizado'); }
-        else { await store.addWish(code, { ...data, img: data.img || '', fruit: S.me }); toast('Regalo agregado'); }
+        else { await store.addWish(code, { ...data, img: data.img || '', fruit: my() }); toast('Regalo agregado'); }
         resetForm();
       } catch (err) { $('#werr').textContent = 'No se pudo guardar. Prueba con una imagen más pequeña.'; console.error(err); }
       btn.disabled = false;
     };
   }
-
-  // Animación de "¿qué fruta soy?": las frutas giran y cae la tuya.
-  function startReveal() {
-    S.revealing = true;
-    const box = $('#reg');
-    const overlay = document.createElement('div');
-    overlay.className = 'reveal';
-    overlay.innerHTML = `<p class="muted" style="margin:0">Buscando tu fruta…</p><span class="rv">${badge(FRUITS[0].id, 'big spin')}</span><h2 class="rvn" style="margin:0">&nbsp;</h2>`;
-    box.replaceChildren(overlay);
-    const rv = $('.rv', overlay);
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const shuffleOnce = () => { rv.innerHTML = badge(FRUITS[Math.floor(Math.random() * FRUITS.length)].id, 'big spin'); };
-    const timer = reduce ? null : setInterval(shuffleOnce, 90);
-    const started = Date.now();
-    return {
-      land(fruit) {
-        return new Promise(res => {
-          setTimeout(() => {
-            clearInterval(timer);
-            rv.innerHTML = badge(fruit, 'big land');
-            $('.rvn', overlay).textContent = `¡Eres ${fname(fruit)}!`;
-            setTimeout(() => { S.revealing = false; res(); }, 1800);
-          }, Math.max(0, (reduce ? 300 : 1800) - (Date.now() - started)));
-        });
-      },
-      cancel() { clearInterval(timer); S.revealing = false; S.key = ''; render(); },
-    };
+  function resetForm() {
+    const wf = $('#wform'); if (!wf) return;
+    wf.reset(); S.editing = null; S.newImg = undefined;
+    $('#wprev').innerHTML = ''; $('#wtitle').textContent = 'Agregar un regalo'; $('#wcancel').hidden = true;
+  }
+  function showPrev(src) {
+    $('#wprev').innerHTML = src ? `<img class="preview" src="${esc(src)}" alt="Vista previa"><button type="button" class="link" id="wrm">Quitar imagen</button>` : '';
+    const rm = $('#wrm'); if (rm) rm.onclick = () => { S.newImg = null; $('#wimg').value = ''; showPrev(''); };
   }
 }
 
-/* ---------------- Rutas ---------------- */
+/* ---------- Rutas ---------- */
 function route() {
-  if (stopWatch) { stopWatch(); stopWatch = null; }
-  if (tick) { clearInterval(tick); tick = null; }
-  const m = location.hash.match(/^#\/sala\/([A-Z0-9]{6})$/i);
-  if (m) viewRoom(m[1].toUpperCase()); else viewHome();
+  cleanup.forEach(f => f()); cleanup = []; app.onclick = null; cornerAction = null; tok++;
+  if (!me) { viewAuth(); return; }
+  $('#tabbar').hidden = false;
+  const h = location.hash;
+  const m = h.match(/^#\/sala\/([A-Z0-9]{6})$/i);
+  if (m) viewRoom(m[1].toUpperCase());
+  else if (h === '#/crear') viewCrear();
+  else if (h === '#/perfil') viewPerfil();
+  else viewSalas();
   window.scrollTo(0, 0);
 }
 
-{
-  openStore().then(s => {
-    store = s;
-    $('#mode').hidden = !s.isDemo;
-    $('.brand .dot').outerHTML = badge('fresa');
-    window.addEventListener('hashchange', route);
-    route();
+openStore().then(s => {
+  store = s;
+  $('#mode').hidden = !s.isDemo;
+  $('.brand .dot').outerHTML = badge('fresa');
+  $('#me').onclick = () => { if (cornerAction) cornerAction(); else location.hash = '#/perfil'; };
+  let started = false;
+  s.onAuth(p => {
+    const changed = (me?.uid || null) !== (p?.uid || null);
+    me = p;
+    if (!started) { started = true; window.addEventListener('hashchange', route); route(); }
+    else if (changed) {
+      // Al entrar, ir a "Mis salas" salvo que venga de una invitación.
+      if (p && !/^#\/sala\//.test(location.hash) && location.hash !== '#/') location.hash = '#/';
+      else route();
+    }
   });
-}
+});

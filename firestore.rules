@@ -1,26 +1,67 @@
 rules_version = '2';
-// Reglas sencillas para un juego entre amigos.
+// Reglas para Fruta secreta: hay que iniciar sesión para todo.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function roomData(code) { return get(/databases/$(database)/documents/rooms/$(code)).data; }
+    function myFruit(code) { return roomData(code).users[request.auth.uid]; }
+
+    // Perfil: solo la persona dueña lo ve y lo cambia.
+    match /users/{uid} {
+      allow read: if signed() && request.auth.uid == uid;
+      allow create, update: if signed() && request.auth.uid == uid
+                            && request.resource.data.name is string
+                            && request.resource.data.name.size() <= 40;
+      allow delete: if false;
+
+      // Salas en las que estoy (para "Mis salas").
+      match /rooms/{code} {
+        allow read, create, update: if signed() && request.auth.uid == uid;
+        // Me puedo salir yo, o me puede quitar quien creó la sala.
+        allow delete: if signed() && (request.auth.uid == uid || roomData(code).host == request.auth.uid);
+      }
+    }
+
     match /rooms/{code} {
-      allow read: if true;
-      allow create: if request.resource.data.keys().hasAll(['name', 'max', 'deadline', 'budget', 'currency', 'hostKeyHash'])
-                    && request.resource.data.max is int && request.resource.data.max <= 100;
-      // Solo se puede cambiar la lista de frutas tomadas o hacer el sorteo.
-      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'status', 'pairs', 'drawnAt'])
-                    && resource.data.status != 'drawn';
+      allow read: if signed();
+      allow create: if signed()
+                    && request.resource.data.host == request.auth.uid
+                    && request.resource.data.keys().hasAll(['name', 'max', 'deadline', 'budget', 'currency', 'host', 'status', 'taken', 'users'])
+                    && request.resource.data.max is int && request.resource.data.max <= 100
+                    && request.resource.data.status == 'open';
+      allow update: if signed() && resource.data.status != 'drawn' && (
+        // Unirse (solo antes de que se acabe el tiempo) o que quien la creó quite frutas.
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'users'])
+          && (request.time.toMillis() < resource.data.deadline || resource.data.host == request.auth.uid))
+        ||
+        // Sorteo: al llegar la fecha, o antes si lo hace quien la creó.
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'pairs', 'drawnAt'])
+          && request.resource.data.status == 'drawn'
+          && (request.time.toMillis() >= resource.data.deadline || resource.data.host == request.auth.uid))
+      );
       allow delete: if false;
 
       match /members/{fruit} {
-        allow read: if true;
-        allow create: if request.resource.data.fruit == fruit;
-        allow update, delete: if false;
+        allow read: if signed();
+        allow create: if signed()
+                      && request.resource.data.fruit == fruit
+                      && request.resource.data.uid == request.auth.uid
+                      && request.time.toMillis() < getAfter(/databases/$(database)/documents/rooms/$(code)).data.deadline;
+        allow update: if false;
+        allow delete: if signed() && roomData(code).host == request.auth.uid;
       }
+
       match /wishes/{id} {
-        allow read: if true;
-        allow create, update: if request.resource.data.title is string
-                              && request.resource.data.title.size() <= 80;
-        allow delete: if true;
+        allow read: if signed();
+        allow create: if signed()
+                      && request.resource.data.title is string && request.resource.data.title.size() <= 80
+                      && myFruit(code) == request.resource.data.fruit;
+        allow update: if signed()
+                      && request.resource.data.title is string && request.resource.data.title.size() <= 80
+                      && request.resource.data.fruit == resource.data.fruit
+                      && myFruit(code) == resource.data.fruit;
+        allow delete: if signed() && (roomData(code).host == request.auth.uid
+                                      || myFruit(code) == resource.data.fruit);
       }
     }
   }
