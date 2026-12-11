@@ -8,12 +8,24 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="styles.css?v=18">
+<script>
+  // Tema guardado (claro u oscuro) antes de pintar, para que no parpadee.
+  (function () {
+    var t = null; try { t = localStorage.getItem('fs-theme'); } catch (e) {}
+    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
 </head>
 <body>
 <header class="top">
   <a class="brand" href="#/"><span class="dot" aria-hidden="true">🍓</span> Fruta secreta</a>
   <span id="mode" class="mode" hidden>Modo demo</span>
+  <button type="button" id="theme" class="themebtn" aria-label="Cambiar a modo oscuro" title="Modo oscuro">
+    <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="#c9b8f5" stroke="#5b3a5e" stroke-width="2" stroke-linejoin="round"/></svg>
+    <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="#fff3b0" stroke="#fff3b0" stroke-width="2"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="#fff3b0" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
   <button type="button" id="me" class="mebtn" hidden aria-label="Mi perfil"></button>
 </header>
 <main id="app"><p class="loading">Cargando…</p></main>
@@ -34,6 +46,6 @@
 <dialog id="reveal" class="revealdlg"></dialog>
 <dialog id="pick" class="pickdlg"></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script type="module" src="app.js?v=17"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>

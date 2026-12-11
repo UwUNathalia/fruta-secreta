@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=17';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=17';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=17';
+import { openStore } from './store.js?v=18';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=18';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=18';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -868,6 +868,17 @@ openStore().then(s => {
   store = s;
   $('#mode').hidden = !s.isDemo;
   $('.brand .dot').outerHTML = badge('fresa');
+  const syncTheme = () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const b = $('#theme'); b.setAttribute('aria-label', dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'); b.title = dark ? 'Modo claro' : 'Modo oscuro';
+  };
+  syncTheme();
+  $('#theme').onclick = () => {
+    const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem('fs-theme', t); } catch {}
+    syncTheme();
+  };
   $('#me').onclick = () => { if (cornerAction) cornerAction(); else location.hash = '#/perfil'; };
   let started = false;
   s.onAuth(p => {

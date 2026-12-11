@@ -239,3 +239,65 @@ dialog#zoom::backdrop{background:#4a355099;backdrop-filter:blur(3px)}
 .wa{background:#4fd98a;color:#123d27}
 .wa svg path{fill:#123d27}
 .invme h3{margin:0}.invme p{margin:4px 0 0}
+
+/* Botón de tema */
+.themebtn{width:44px;height:44px;min-height:0;padding:0;border-radius:50%;background:var(--card);border:2px solid var(--line);box-shadow:none}
+.themebtn:hover{transform:scale(1.06);box-shadow:none}.themebtn:active{transform:scale(.95);box-shadow:none}
+.themebtn svg{width:24px;height:24px}
+.themebtn .sun{display:none}
+[data-theme=dark] .themebtn .sun{display:block}[data-theme=dark] .themebtn .moon{display:none}
+
+/* ---------- Modo oscuro: noche de ciruela con stickers pastel ---------- */
+[data-theme=dark]{color-scheme:dark;
+  --ink:#efe3f3;--mute:#b6a3bd;--plum:#f8d9ec;--pinkd:#ff9bbd;
+  --bg:#1d1522;--card:#2a2030;--line:#3d2f45;--field:#231a28}
+[data-theme=dark] body{background:radial-gradient(circle at 12px 12px,#3a2a42 2px,transparent 2.5px) 0 0/48px 48px,var(--bg)}
+[data-theme=dark] .top{background:#231a28e6}
+[data-theme=dark] .tabbar{background:#231a28}
+[data-theme=dark] .tabbar a[aria-current=page]{background:#3a2640;border-color:#7a4a68}
+@media(min-width:900px){[data-theme=dark] .tabbar{background:#231a28cc}}
+[data-theme=dark] .card{box-shadow:0 10px 26px #0006}
+[data-theme=dark] .t-mint{background:linear-gradient(180deg,#1f3530,var(--card) 60%)}
+[data-theme=dark] .t-lav{background:linear-gradient(180deg,#2e2745,var(--card) 60%)}
+[data-theme=dark] .t-peach{background:linear-gradient(180deg,#3a2a26,var(--card) 60%)}
+[data-theme=dark] .t-pink{background:linear-gradient(180deg,#3a2233,var(--card) 60%)}
+[data-theme=dark] input,[data-theme=dark] textarea,[data-theme=dark] select{border-color:#4a3a52}
+[data-theme=dark] input::placeholder,[data-theme=dark] textarea::placeholder{color:#7e6c86}
+[data-theme=dark] input:focus,[data-theme=dark] textarea:focus,[data-theme=dark] select:focus{box-shadow:0 0 0 4px #5a2a4499}
+[data-theme=dark] input[type=file]{background:var(--field)}
+[data-theme=dark] button:not(.seg button):not(.themebtn):not(.mebtn):not(.link),[data-theme=dark] .btn{border-color:#120c15;box-shadow:0 4px 0 #120c15}
+[data-theme=dark] button:not(.seg button):not(.themebtn):not(.mebtn):not(.link):hover,[data-theme=dark] .btn:hover{box-shadow:0 5px 0 #120c15}
+[data-theme=dark] button:not(.seg button):not(.themebtn):not(.mebtn):not(.link):active,[data-theme=dark] .btn:active{box-shadow:0 1px 0 #120c15}
+[data-theme=dark] .ghost{background:#342839;color:var(--ink)}
+[data-theme=dark] .danger{color:#ff8fb5}
+[data-theme=dark] .err{color:#ff8fb5}
+[data-theme=dark] .seg{background:#2f2435}
+[data-theme=dark] .seg button[aria-selected=true]{background:#45344d;color:var(--plum);box-shadow:0 2px 0 #120c15}
+[data-theme=dark] .badge{background:color-mix(in srgb,var(--c,#ffd) 45%,#3a2f40);border-color:#3a2f40;box-shadow:0 3px 10px #0005}
+[data-theme=dark] .avatar{border-color:#3a2f40}
+[data-theme=dark] .badge.empty{background:var(--card);border-color:#4a3a52}
+[data-theme=dark] .authart .badge,[data-theme=dark] .garland .badge{background:transparent}
+[data-theme=dark] .roomitem{background:var(--card);box-shadow:0 4px 0 #120c15}
+[data-theme=dark] .roomitem:hover{box-shadow:0 6px 0 #120c15}
+[data-theme=dark] .tag.host{background:#352b50;color:#d8ccff}
+[data-theme=dark] .tag.guest{background:#1f3a31;color:#a8ecc9}
+[data-theme=dark] .avopt{background:var(--card)}
+[data-theme=dark] .avopt:has(input:checked){background:#3a2640}
+[data-theme=dark] .chip{border-color:transparent;color:var(--ink);background:#342839}
+[data-theme=dark] .chip.pk{background:#4a2537}[data-theme=dark] .chip.mn{background:#1f3a31}[data-theme=dark] .chip.lv{background:#352b50}[data-theme=dark] .chip.bt{background:#3d3520}
+[data-theme=dark] .hero2{background:linear-gradient(160deg,#3a2433,#2e2840 55%,#1f342d);border-color:var(--line)}
+[data-theme=dark] .cdbox{background:var(--card);box-shadow:0 4px 0 #120c15}
+[data-theme=dark] .target{background:linear-gradient(150deg,#4a2537,#352b50);border-color:var(--line)}
+[data-theme=dark] .meter{background:#2f2435}
+[data-theme=dark] .codebox{background:#2f2234;border-color:#7a4a68}
+[data-theme=dark] .mefruit{background:linear-gradient(180deg,#2e2840,var(--card))}
+[data-theme=dark] .wish{background:#30253a}
+[data-theme=dark] .revealdlg{background:linear-gradient(160deg,#3a2433,#2e2840);color:var(--ink)}
+[data-theme=dark] .pickdlg{background:var(--card);color:var(--ink)}
+[data-theme=dark] .msgs{background:var(--card)}
+[data-theme=dark] .bubble{background:#3a2f4a}
+[data-theme=dark] .msg.me .bubble{background:#4a2537}
+[data-theme=dark] .toast{background:#f8d9ec;color:#2a1a2e}
+[data-theme=dark] .nbadge{border-color:#231a28}
+[data-theme=dark] dialog#zoom img{border-color:#3a2f40}
+[data-theme=dark] .tabbar svg [stroke="#5b3a5e"],[data-theme=dark] .themebtn .moon path{stroke:#f8d9ec}
