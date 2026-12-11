@@ -229,3 +229,10 @@ dialog#zoom::backdrop{background:#4a355099;backdrop-filter:blur(3px)}
 .chatform input{flex:1}
 .chatform #chinv{padding:6px 10px;min-height:48px}
 .chatform #chinv svg{width:28px;height:28px}
+
+.tagid{font-weight:800;color:var(--pinkd);letter-spacing:.04em}
+.qrhead{display:flex;align-items:center;gap:12px;justify-content:center;text-align:left}
+.qrhead .pi{display:flex;flex-direction:column;line-height:1.25}
+.qrhead.col{flex-direction:column;text-align:center;gap:0}
+.qrbox{background:#fff;border:3px solid var(--pink);border-radius:22px;padding:10px;margin:16px auto 6px;width:min(260px,70vw)}
+.qrbox svg{display:block;width:100%;height:auto}

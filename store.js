@@ -1,8 +1,8 @@
 // Capa de datos. Con configuración de Firebase usa Auth + Firestore;
 // sin ella, un modo demo que guarda todo en este navegador.
-import { firebaseConfig } from './firebase-config.js?v=14';
-import { FRUITS } from './fruits.js?v=14';
-import { AVATARS } from './avatars.js?v=14';
+import { firebaseConfig } from './firebase-config.js?v=16';
+import { FRUITS } from './fruits.js?v=16';
+import { AVATARS } from './avatars.js?v=16';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -73,7 +73,24 @@ export const chatId = (a, b) => [a, b].sort().join('_');
 /* ---------- Lógica del juego (igual para Firebase y demo) ---------- */
 function domain({ db, auth }) {
   const roomP = c => `rooms/${c}`;
-  const publish = async p => db.set(`usernames/${await userKey(p.username)}`, { uid: p.uid, username: p.username, name: p.name, avatar: p.avatar });
+  const card = p => ({ uid: p.uid, username: p.username, name: p.name, avatar: p.avatar, tag: p.tag || null });
+  const publish = async p => {
+    await db.set(`usernames/${await userKey(p.username)}`, card(p));
+    if (p.tag) await db.set(`tags/${p.tag}`, card(p));
+  };
+  // Id al azar de 4 números (#1234) que nadie más tenga.
+  const claimTag = async uid => {
+    for (let i = 0; i < 40; i++) {
+      const tag = String(i < 30 ? 1000 + Math.floor(Math.random() * 9000) : 10000 + Math.floor(Math.random() * 90000));
+      const ok = await db.tx(async t => {
+        if (await t.get(`tags/${tag}`)) return false;
+        t.set(`tags/${tag}`, { uid });
+        return true;
+      });
+      if (ok) return tag;
+    }
+    throw err('No se pudo crear tu id, intenta otra vez.');
+  };
   let signing = null;
 
   return {
@@ -93,6 +110,11 @@ function domain({ db, auth }) {
           p = { username: u.username, name: u.username, avatar: randomAvatar(), createdAt: Date.now() };
           await db.set(`users/${u.uid}`, p).catch(() => {});
         }
+        // Cuentas sin id (#1234) reciben uno.
+        if (!p.tag) {
+          try { p.tag = await claimTag(u.uid); await db.update(`users/${u.uid}`, { tag: p.tag }); }
+          catch (e) { console.error(e); }
+        }
         // Ficha pública para que te puedan buscar como amigo.
         publish({ uid: u.uid, ...p }).catch(e => console.error(e));
         cb({ uid: u.uid, ...p });
@@ -108,6 +130,8 @@ function domain({ db, auth }) {
       signing = (async () => {
         const uid = await auth.signUp(await loginId(username), secret(password));
         await db.set(`users/${uid}`, { username, name, avatar: randomAvatar(), createdAt: Date.now() });
+        const tag = await claimTag(uid).catch(() => null);
+        if (tag) await db.update(`users/${uid}`, { tag });
       })();
       try { await signing; } catch (e) { throw authErr(e); } finally { signing = null; }
     },
@@ -140,8 +164,15 @@ function domain({ db, auth }) {
     },
 
     /* ----- Amigos ----- */
-    async findUser(username) {
-      const u = await db.get(`usernames/${await userKey(username)}`);
+    // Busca por usuario ("Lunix <3") o por id ("#1234" o "1234").
+    async findUser(text) {
+      text = text.trim();
+      const m = text.match(/^#?\s*(\d{4,5})$/);
+      if (m) {
+        const t = await db.get(`tags/${m[1]}`);
+        if (t?.username) return t;
+      }
+      const u = await db.get(`usernames/${await userKey(text.replace(/\s*#\d{4,5}$/, ''))}`);
       return u || null;
     },
 
@@ -152,8 +183,8 @@ function domain({ db, auth }) {
       if (mine?.status === 'sent') throw err('Ya le mandaste una solicitud.');
       if (mine?.status === 'received') return this.acceptFriend(me, other.uid);
       const at = Date.now();
-      await db.set(`users/${me.uid}/friends/${other.uid}`, { uid: other.uid, username: other.username, name: other.name, avatar: other.avatar, status: 'sent', at });
-      await db.set(`users/${other.uid}/friends/${me.uid}`, { uid: me.uid, username: me.username, name: me.name, avatar: me.avatar, status: 'received', at });
+      await db.set(`users/${me.uid}/friends/${other.uid}`, { uid: other.uid, username: other.username, name: other.name, avatar: other.avatar, tag: other.tag || null, status: 'sent', at });
+      await db.set(`users/${other.uid}/friends/${me.uid}`, { uid: me.uid, username: me.username, name: me.name, avatar: me.avatar, tag: me.tag || null, status: 'received', at });
     },
 
     async acceptFriend(me, otherUid) {

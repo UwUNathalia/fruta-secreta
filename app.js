@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=14';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=14';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=14';
+import { openStore } from './store.js?v=16';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=16';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=16';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -272,7 +272,8 @@ function viewPerfil() {
   app.innerHTML = `<section class="page">
     <form class="card profile" id="pform">
       <div class="phead"><span id="pav">${avatar(me.avatar, 'xl')}</span>
-        <div><h2 id="pname">${esc(me.name)}</h2><p class="muted" style="margin:0">@${esc(me.username)}</p></div></div>
+        <div><h2 id="pname">${esc(me.name)}</h2><p class="muted" style="margin:0">@${esc(me.username)}${me.tag ? ` <span class="tagid">#${esc(me.tag)}</span>` : ''}</p>
+          ${me.tag ? `<button type="button" class="link" id="copyid" style="padding:0">Copiar mi id</button>` : ''}</div></div>
       <label for="pn">Tu nombre</label>
       <input id="pn" maxlength="40" value="${esc(me.name)}" required>
       <fieldset class="avgrid"><legend>Escoge tu fotito</legend>
@@ -297,6 +298,10 @@ function viewPerfil() {
     btn.disabled = false;
   };
   $('#logout').onclick = () => store.signOut();
+  const cid = $('#copyid');
+  if (cid) cid.onclick = async () => {
+    try { await navigator.clipboard.writeText(`#${me.tag}`); toast(`Copiado: #${me.tag}`); } catch { toast(`Tu id es #${me.tag}`); }
+  };
 }
 
 /* ---------- Sala ---------- */
@@ -606,6 +611,7 @@ function startFriends() {
 }
 function onFriends(f) { FR.subs.add(f); onLeave(() => FR.subs.delete(f)); }
 const friendsOnly = () => FR.list.filter(f => f.status === 'friends');
+const tagTxt = f => (f.tag ? ` #${esc(f.tag)}` : '');
 const hhmm = ms => new Date(ms).toLocaleString('es', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
 
 // Ventanita para elegir a qué amigos invitar a una sala.
@@ -614,7 +620,7 @@ function pickFriendsToInvite(room) {
   const draw = () => {
     const fs = friendsOnly();
     d.innerHTML = `<div class="pickbox"><h3>Invitar a "${esc(room.name)}"</h3>
-      ${fs.length ? `<div class="plist">${fs.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)}</span></span>
+      ${fs.length ? `<div class="plist">${fs.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)}${tagTxt(f)}</span></span>
         ${room.users?.[f.uid] ? '<span class="small muted">Ya está</span>' : `<button type="button" class="lav" data-inv="${esc(f.uid)}">Invitar</button>`}</div>`).join('')}</div>`
         : '<p class="muted">Todavía no tienes amigos. Agrégalos en la pestaña <b>Amigos</b>.</p>'}
       <div class="actions"><button type="button" class="ghost wide" data-close>Listo</button></div></div>`;
@@ -630,19 +636,86 @@ function pickFriendsToInvite(room) {
   d.showModal();
 }
 
+
+// QR con un enlace que abre "agregar amigo" con tu id.
+let qrLib = null;
+function loadQR() {
+  qrLib ??= new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
+    s.integrity = 'sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k';
+    s.crossOrigin = 'anonymous';
+    s.onload = () => res(window.qrcode);
+    s.onerror = () => { qrLib = null; rej(new Error('No se pudo cargar el QR.')); };
+    document.head.appendChild(s);
+  });
+  return qrLib;
+}
+const addLink = tag => `${location.origin}${location.pathname}#/agregar/${tag}`;
+async function showMyQR() {
+  const d = $('#pick');
+  if (!me.tag) { toast('Tu id todavía se está creando, intenta en un momento.'); return; }
+  d.innerHTML = '<div class="pickbox center"><p class="loading">Haciendo tu QR…</p></div>';
+  d.showModal();
+  d.onclick = e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); };
+  try {
+    const qrcode = await loadQR();
+    const qr = qrcode(0, 'M'); qr.addData(addLink(me.tag)); qr.make();
+    d.innerHTML = `<div class="pickbox center">
+      <div class="qrhead">${avatar(me.avatar)}<span class="pi"><b>${esc(me.name)}</b><span class="small muted">@${esc(me.username)} <span class="tagid">#${esc(me.tag)}</span></span></span></div>
+      <div class="qrbox">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
+      <p class="muted small">Que tu amigo lo escanee con la cámara del celular para agregarte.</p>
+      <div class="actions center"><button type="button" class="mint" id="qrshare">Compartir enlace</button><button type="button" class="ghost" data-close>Cerrar</button></div></div>`;
+    $('#qrshare').onclick = async () => {
+      const url = addLink(me.tag), text = `¡Agrégame en Fruta secreta! Soy ${me.name} (#${me.tag})`;
+      try {
+        if (navigator.share) await navigator.share({ title: 'Fruta secreta', text, url });
+        else { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Enlace copiado'); }
+      } catch {}
+    };
+  } catch (err) { d.innerHTML = `<div class="pickbox center"><p class="err">${esc(err.message)}</p><button type="button" class="ghost" data-close>Cerrar</button></div>`; }
+}
+
+// Al abrir el enlace del QR: muestra a la persona y el botón para agregarla.
+async function viewAgregar(tag) {
+  setNav('amigos'); setCorner();
+  const t = tok;
+  app.innerHTML = '<section class="page"><div class="card center" id="addcard"><p class="loading">Buscando…</p></div></section>';
+  const other = await store.findUser(tag).catch(() => null);
+  if (t !== tok) return;
+  const box = $('#addcard');
+  if (!other) { box.innerHTML = '<h2>No encontramos a nadie con ese id</h2><a class="btn" href="#/amigos">Ir a Amigos</a>'; return; }
+  const draw = () => {
+  const f = FR.list.find(x => x.uid === other.uid);
+  box.innerHTML = `<div class="qrhead col">${avatar(other.avatar, 'xl')}<h2 style="margin:6px 0 0">${esc(other.name)}</h2><p class="muted" style="margin:0">@${esc(other.username)} <span class="tagid">#${esc(other.tag || tag)}</span></p></div>
+    ${other.uid === me.uid ? '<p class="muted">¡Este es tu propio QR! Muéstraselo a tus amigos.</p><a class="btn ghost" href="#/amigos">Ir a Amigos</a>'
+      : f?.status === 'friends' ? `<p class="muted">Ya son amigos.</p><a class="btn" href="#/chat/${esc(other.uid)}">Abrir chat</a>`
+      : f?.status === 'sent' ? '<p class="muted">Ya le mandaste una solicitud. Espera a que la acepte.</p><a class="btn ghost" href="#/amigos">Ir a Amigos</a>'
+      : `<div class="actions center"><button id="addnow">${f?.status === 'received' ? 'Aceptar solicitud' : 'Agregar amigo'}</button></div><p class="err" id="adderr"></p>`}`;
+  const b = $('#addnow');
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    try { await store.addFriend(me, other); toast(f?.status === 'received' ? '¡Ahora son amigos!' : `Solicitud enviada a ${other.name}`); location.hash = '#/amigos'; }
+    catch (err) { $('#adderr').textContent = err.user ? err.message : 'No se pudo.'; b.disabled = false; console.error(err); }
+  };
+  };
+  onFriends(draw); draw();
+}
+
 function viewAmigos() {
   setNav('amigos'); setCorner();
   app.innerHTML = `<section class="page">
     <form class="card addcode" id="addf">
       <h2>Agregar amigo</h2>
-      <p class="muted small">Escribe el usuario de tu amigo, tal como lo puso al crear su cuenta.</p>
-      <div class="inline"><input id="fuser" maxlength="30" autocomplete="off" autocapitalize="none" placeholder="ej. Lunix <3" aria-label="Usuario de tu amigo"><button>Agregar</button></div>
+      <p class="muted small">Escribe el usuario de tu amigo o su id (por ejemplo #1234).</p>
+      <div class="inline"><input id="fuser" maxlength="30" autocomplete="off" autocapitalize="none" placeholder="Usuario o #1234" aria-label="Usuario o id de tu amigo"><button>Agregar</button></div>
       <p class="err" id="ferr"></p>
     </form>
     <div id="freq"></div>
     <h2 class="sect">Mis amigos</h2>
     <div class="rooms" id="flist"><p class="loading">Cargando…</p></div>
-    <p class="muted small center">Tu usuario es <b>${esc(me.username)}</b>. Pásaselo a tus amigos para que te agreguen.</p>
+    <div class="actions center"><button type="button" class="lav" id="myqr">Mi QR para que me agreguen</button></div>
+    <p class="muted small center">Tu usuario es <b>${esc(me.username)}</b>${me.tag ? ` y tu id es <b class="tagid">#${esc(me.tag)}</b>` : ''}. Pásaselo a tus amigos para que te agreguen.</p>
   </section>`;
   $('#addf').onsubmit = async e => {
     e.preventDefault();
@@ -651,25 +724,26 @@ function viewAmigos() {
       const name = $('#fuser').value.trim();
       if (!name) throw uerr('Escribe un usuario.');
       const other = await store.findUser(name);
-      if (!other) throw uerr('No encontramos a nadie con ese usuario.');
+      if (!other) throw uerr('No encontramos a nadie con ese usuario o id.');
       await store.addFriend(me, other);
       $('#fuser').value = '';
       toast(`Solicitud enviada a ${other.name}`);
     } catch (err) { $('#ferr').textContent = err.user ? err.message : 'No se pudo enviar.'; console.error(err); }
     btn.disabled = false;
   };
+  $('#myqr').onclick = showMyQR;
   const sure = new Set();
   const paint = () => {
     const rec = FR.list.filter(f => f.status === 'received'), sent = FR.list.filter(f => f.status === 'sent');
     const fs = friendsOnly().sort((a, b) => (b.last?.at || b.at || 0) - (a.last?.at || a.at || 0));
     $('#freq').innerHTML = rec.length || sent.length ? `<div class="card">
-      ${rec.length ? `<h3>Solicitudes de amistad</h3>${rec.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)} quiere ser tu amigo</span></span>
+      ${rec.length ? `<h3>Solicitudes de amistad</h3>${rec.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)}${tagTxt(f)} quiere ser tu amigo</span></span>
         <button type="button" class="mint" data-ok="${esc(f.uid)}">Aceptar</button><button type="button" class="ghost" data-no="${esc(f.uid)}">No</button></div>`).join('')}` : ''}
       ${sent.length ? `<h3 style="margin-top:${rec.length ? 14 : 0}px">Enviadas</h3>${sent.map(f => `<div class="prow">${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">Esperando respuesta</span></span>
         <button type="button" class="ghost" data-no="${esc(f.uid)}">Cancelar</button></div>`).join('')}` : ''}
     </div>` : '';
     $('#flist').innerHTML = fs.length ? fs.map(f => `<a class="roomitem" href="#/chat/${esc(f.uid)}">${avatar(f.avatar)}
-        <span class="ri"><b class="rname">${esc(f.name)}</b><span class="small muted">${f.last ? `${f.last.from === me.uid ? 'Tú: ' : ''}${esc(f.last.text)}` : `@${esc(f.username)} · Toca para chatear`}</span></span>
+        <span class="ri"><b class="rname">${esc(f.name)}</b><span class="small muted">${f.last ? `${f.last.from === me.uid ? 'Tú: ' : ''}${esc(f.last.text)}` : `@${esc(f.username)}${tagTxt(f)} · Toca para chatear`}</span></span>
         ${isUnread(f) ? '<span class="dotn">nuevo</span>' : '<span class="chev" aria-hidden="true">›</span>'}</a>`).join('')
       : `<div class="card center emptyrooms"><div class="authart" aria-hidden="true">${['gato', 'conejo', 'oso'].map(id => avatar(id)).join('')}</div>
          <h3>Aún no tienes amigos aquí</h3><p class="muted small">Agrega a alguien con su usuario para chatear y mandarle invitaciones.</p></div>`;
@@ -702,7 +776,7 @@ function viewChat(uid) {
   const head = () => {
     const f = friend();
     if (!f) { $('#chwho').innerHTML = '<span class="muted">…</span>'; return; }
-    $('#chwho').innerHTML = `${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)}</span></span>`;
+    $('#chwho').innerHTML = `${avatar(f.avatar)}<span class="pi"><b>${esc(f.name)}</b><span class="small muted">@${esc(f.username)}${tagTxt(f)}</span></span>`;
     const notFriend = f.status !== 'friends';
     $('#chtext').disabled = $('#chsend').disabled = $('#chinv').disabled = notFriend;
     $('#cherr').textContent = notFriend ? 'Solo puedes chatear cuando acepten la solicitud de amistad.' : '';
@@ -768,6 +842,7 @@ function route() {
   else if (h === '#/crear') viewCrear();
   else if (h === '#/perfil') viewPerfil();
   else if (h === '#/amigos') viewAmigos();
+  else if (/^#\/agregar\/\d{4,5}$/.test(h)) viewAgregar(h.slice(10));
   else if (/^#\/chat\/[\w-]+$/.test(h)) viewChat(h.slice(7));
   else viewSalas();
   window.scrollTo(0, 0);
@@ -786,7 +861,7 @@ openStore().then(s => {
     if (!started) { started = true; window.addEventListener('hashchange', route); route(); }
     else if (changed) {
       // Al entrar, ir a "Mis salas" salvo que venga de una invitación.
-      if (p && !/^#\/sala\//.test(location.hash) && location.hash !== '#/') location.hash = '#/';
+      if (p && !/^#\/(sala|agregar)\//.test(location.hash) && location.hash !== '#/') location.hash = '#/';
       else route();
     }
   });
