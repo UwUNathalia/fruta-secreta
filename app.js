@@ -1,6 +1,6 @@
-import { openStore } from './store.js?v=12';
-import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=12';
-import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=12';
+import { openStore } from './store.js?v=13';
+import { FRUITS, fruitById, fruitSVG, MAX_PEOPLE } from './fruits.js?v=13';
+import { AVATARS, avatarById, avatarSVG } from './avatars.js?v=13';
 
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
@@ -37,6 +37,7 @@ function parts(ms) {
   return { d, h, m, s };
 }
 const pad = n => String(n).padStart(2, '0');
+const localInput = ms => { const d = new Date(ms); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 function shortLeft(ms) { const { d, h, m } = parts(ms); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; }
 function cdHTML(ms) {
   const p = parts(ms);
@@ -308,6 +309,8 @@ function viewRoom(code) {
   onLeave(store.watchRoom(code, data => {
     if (data.error && !data.room) { app.innerHTML = `<section class="page"><div class="card center"><h2>No se pudo abrir la sala</h2><p class="muted">${esc(data.error)}</p><a class="btn" href="#/">Volver</a></div></section>`; S.key = ''; return; }
     if (!data.room) { app.innerHTML = `<section class="page"><div class="card center"><h2>Esa sala no existe</h2><p class="muted">Revisa el código.</p><a class="btn" href="#/">Volver</a></div></section>`; S.key = ''; return; }
+    // Si quien creó la sala la reabrió con otra fecha, el sorteo se puede volver a hacer.
+    if (data.room.status !== 'drawn' && Date.now() < data.room.deadline) S.drawTried = false;
     S.data = data; maybeDraw(); render();
   }));
   const timer = setInterval(() => {
@@ -336,7 +339,7 @@ function viewRoom(code) {
     setCorner(fruit);
     cornerAction = fruit ? () => setTab('lista') : null;
     if ((S.tab === 'lista' && !fruit) || (S.tab === 'gente' && !host)) S.tab = 'inicio';
-    const key = [S.tab, fruit, r.status, S.closed, host].join('|');
+    const key = [S.tab, fruit, r.status, S.closed, host, r.deadline, r.max].join('|');
     if (key !== S.key) { S.key = key; skeleton(); }
     paint();
   }
@@ -366,7 +369,17 @@ function viewRoom(code) {
           <p class="err" id="werr"></p>
         </form>`,
       frutas: `<div class="allhead"><h2>Lo que piden las frutas</h2><input id="q" type="search" placeholder="Buscar una fruta…" aria-label="Buscar una fruta"></div><div class="fruits" id="all"></div>`,
-      gente: `<div class="card"><h2>Participantes</h2><p class="muted small">${fruit ? 'Como tú también juegas, no ves quién es cada fruta, para que no sepas a quién le regalas. Puedes quitar frutas antes del sorteo.' : 'Como no juegas, puedes ver quién es cada fruta. Puedes quitar frutas antes del sorteo.'}</p><div id="plist"></div></div><div class="card" id="drawbox"></div>`,
+      gente: `<div class="card"><h2>Participantes</h2><p class="muted small">${fruit ? 'Como tú también juegas, no ves quién es cada fruta, para que no sepas a quién le regalas. Puedes quitar frutas antes del sorteo.' : 'Como no juegas, puedes ver quién es cada fruta. Puedes quitar frutas antes del sorteo.'}</p><div id="plist"></div></div><div class="card" id="drawbox"></div>
+        <form class="card t-mint" id="rset">
+          <h3>Más tiempo o más personas</h3>
+          <p class="muted small" style="margin:0">Cambia la fecha del sorteo o el máximo de frutas. Al guardar, la sala se vuelve a abrir para que entren más personas con el mismo código, y el sorteo se revuelve otra vez en la nueva fecha.</p>
+          <div class="row">
+            <div><label for="sdate">Nueva fecha y hora del sorteo</label><input id="sdate" type="datetime-local" value="${localInput(Math.max(r.deadline, Date.now() + 86400000))}" required></div>
+            <div><label for="smax">Máximo de frutas</label><input id="smax" type="number" min="${Math.max(2, (r.taken || []).length)}" max="${MAX_PEOPLE}" value="${r.max}" required></div>
+          </div>
+          <div class="actions"><button class="mint">Guardar y reabrir</button></div>
+          <p class="err" id="serr"></p>
+        </form>`,
     };
     app.innerHTML = `<section class="page">
       <div class="roomhead"><a href="#/" class="back">‹ Mis salas</a><h1 class="rtitle">${esc(r.name)}</h1><div class="chips" id="chips"></div></div>
@@ -471,9 +484,9 @@ function viewRoom(code) {
         : `<div class="prow">${avatar(m.avatar)}
             <span class="pi"><b>${esc(m.name)}</b><span class="small muted">es ${esc(fname(m.fruit))}</span></span>
             ${badge(m.fruit)}${rmBtn(m)}</div>`).join('') : '<p class="empty-note">Nadie se ha unido todavía.</p>';
-      $('#drawbox').innerHTML = drawn ? '<h3 style="margin:0">Sorteo hecho ✓</h3>'
-        : `<h3>Sorteo</h3><p class="muted small">${taken.length < 2 ? 'Se necesitan al menos 2 frutas.' : 'Se hará solo cuando se acabe el tiempo, o puedes hacerlo ahora.'}</p>
-           <div class="actions"><button type="button" id="drawNow" ${taken.length < 2 ? 'disabled' : ''}>${S.drawSure ? 'Toca otra vez para confirmar' : 'Sortear ahora'}</button></div>`;
+      $('#drawbox').innerHTML = `<h3>${drawn ? 'Sorteo hecho ✓' : 'Sorteo'}</h3>
+        <p class="muted small">${taken.length < 2 ? 'Se necesitan al menos 2 frutas.' : drawn ? 'Si quieres, puedes revolver otra vez: a cada fruta le puede tocar otra distinta.' : 'Se hará solo cuando se acabe el tiempo, o puedes hacerlo ahora.'}</p>
+        <div class="actions"><button type="button" id="drawNow" ${taken.length < 2 ? 'disabled' : ''}>${S.drawSure ? 'Toca otra vez para confirmar' : drawn ? 'Volver a revolver' : 'Sortear ahora'}</button></div>`;
     }
   }
 
@@ -498,7 +511,8 @@ function viewRoom(code) {
       if (dn) {
         if (!S.drawSure) { S.drawSure = true; paint(); return; }
         dn.disabled = true;
-        try { await store.draw(code); toast('¡Sorteo hecho!'); } catch (err) { toast(err.user ? err.message : 'No se pudo sortear'); }
+        const again = S.data.room.status === 'drawn';
+        try { await store.redraw(code); toast(again ? '¡Sorteo revuelto otra vez!' : '¡Sorteo hecho!'); } catch (err) { toast(err.user ? err.message : 'No se pudo sortear'); }
         S.drawSure = false; paint();
         return;
       }
@@ -523,6 +537,17 @@ function viewRoom(code) {
         await store.deleteWish(code, del.dataset.del); toast('Regalo borrado');
         if (S.editing === del.dataset.del) resetForm();
       }
+    };
+
+    const rs = $('#rset');
+    if (rs) rs.onsubmit = async e => {
+      e.preventDefault();
+      const btn = e.submitter; btn.disabled = true; $('#serr').textContent = '';
+      try {
+        await store.reopen(code, { deadline: new Date($('#sdate').value).getTime(), max: parseInt($('#smax').value, 10) || 0 });
+        S.drawTried = false;
+        toast('Sala reabierta. El sorteo será en la nueva fecha.');
+      } catch (err) { $('#serr').textContent = err.user ? err.message : 'No se pudo guardar.'; console.error(err); btn.disabled = false; }
     };
 
     const wf = $('#wform');

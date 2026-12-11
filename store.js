@@ -1,8 +1,8 @@
 // Capa de datos. Con configuración de Firebase usa Auth + Firestore;
 // sin ella, un modo demo que guarda todo en este navegador.
-import { firebaseConfig } from './firebase-config.js?v=12';
-import { FRUITS } from './fruits.js?v=12';
-import { AVATARS } from './avatars.js?v=12';
+import { firebaseConfig } from './firebase-config.js?v=13';
+import { FRUITS } from './fruits.js?v=13';
+import { AVATARS } from './avatars.js?v=13';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
@@ -212,6 +212,34 @@ function domain({ db, auth }) {
         const taken = room.taken || [];
         if (taken.length < 2) throw err('Se necesitan al menos 2 frutas para el sorteo.');
         t.update(roomP(code), { status: 'drawn', pairs: makePairs(taken), drawnAt: Date.now() });
+      });
+    },
+
+    // Solo quien creó la sala: nueva fecha y cupo. La sala se vuelve a abrir
+    // y el sorteo anterior se borra, para revolver otra vez en la nueva fecha.
+    async reopen(code, { deadline, max }) {
+      if (!(deadline > Date.now())) throw err('La nueva fecha debe ser en el futuro.');
+      await db.tx(async t => {
+        const room = await t.get(roomP(code));
+        if (!room) throw err('La sala no existe.');
+        const taken = (room.taken || []).length;
+        if (max < taken) throw err(`Ya hay ${taken} frutas; el máximo no puede ser menor.`);
+        if (max > FRUITS.length) throw err(`El máximo es ${FRUITS.length}.`);
+        t.update(roomP(code), { deadline, max, status: 'open', pairs: null, drawnAt: null });
+      });
+    },
+
+    // Solo quien creó la sala: revolver el sorteo otra vez (o hacerlo ya).
+    async redraw(code) {
+      await db.tx(async t => {
+        const room = await t.get(roomP(code));
+        if (!room) throw err('La sala no existe.');
+        const taken = room.taken || [];
+        if (taken.length < 2) throw err('Se necesitan al menos 2 frutas para el sorteo.');
+        let pairs = makePairs(taken);
+        // Si se puede, que salga distinto al sorteo anterior.
+        for (let i = 0; i < 10 && taken.length > 2 && room.pairs && JSON.stringify(pairs) === JSON.stringify(room.pairs); i++) pairs = makePairs(taken);
+        t.update(roomP(code), { status: 'drawn', pairs, drawnAt: Date.now() });
       });
     },
   };

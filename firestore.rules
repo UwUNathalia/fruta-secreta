@@ -29,6 +29,12 @@ service cloud.firestore {
                     && request.resource.data.keys().hasAll(['name', 'max', 'deadline', 'budget', 'currency', 'host', 'status', 'taken', 'users'])
                     && request.resource.data.max is int && request.resource.data.max <= 100
                     && request.resource.data.status == 'open';
+      // Quien creó la sala puede cambiar la fecha o el cupo (reabre la sala)
+      // y volver a revolver el sorteo cuando quiera.
+      allow update: if signed() && resource.data.host == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deadline', 'max', 'status', 'pairs', 'drawnAt'])
+                    && request.resource.data.max is int && request.resource.data.max <= 100
+                    && request.resource.data.deadline is int;
       allow update: if signed() && resource.data.status != 'drawn' && (
         // Unirse (solo antes de que se acabe el tiempo) o que quien la creó quite frutas.
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['taken', 'users'])
